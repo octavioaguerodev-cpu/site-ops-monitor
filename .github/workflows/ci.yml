@@ -20,6 +20,6 @@ jobs:
         run: npm run test:unit
       - name: Secret scan
         run: |
-          if git grep -nIE 'BEGIN (RSA |OPENSSH )?PRIVATE KEY|PANEL_PASSWORD=[^l]' -- . ':!*.md'; then
+          if git grep -nIE 'BEGIN (RSA |OPENSSH )?PRIVATE KEY|PANEL_PASSWORD=[^l]' -- . ':!*.md' ':!.github/'; then
             echo "posible secreto versionado"; exit 1
           fi
