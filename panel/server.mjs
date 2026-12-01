@@ -1,10 +1,11 @@
 import http from 'node:http';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { assetSummary, assetWarnings, parseChannels } from './adapters.mjs';
 import { checkPassword, checkSession, clearSessionCookie, makeSession, sessionCookie, sessionFrom } from './auth.mjs';
 import { allow } from './limit.mjs';
 import { log } from './log.mjs';
 import { auditEvent, createSite, db, migrateSecrets, now, sameSite } from './store.mjs';
-import { STALE_MS, approve, approverKeys, batchView, cancel, listBatches, probeUpgrade, propose, siteResult, sweep, takeJobs } from './jobs.mjs';
+import { STALE_MS, approve, approverKeys, batchView, cancel, expandCanary, listBatches, probeUpgrade, propose, siteResult, sweep, takeJobs } from './jobs.mjs';
 import { approversPage, auditPage, batchesPage, loginPage, siteCreatedPage, sitesPage } from './views.mjs';
 
 
@@ -25,6 +26,7 @@ const PORT = Number(process.env.PORT ?? 8080);
 const MAX_SKEW_S = 300;
 const MAX_BODY = 1 << 20;
 const PUBLIC = new Set(['/health', '/metrics', '/login', '/api/heartbeat', '/api/jobs/result']);
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 const isApi = (pathname) => pathname.startsWith('/api/');
 const clientIp = (req) => req.socket.remoteAddress ?? 'unknown';
 // Trust the proxy header, a direct TLS socket, or an explicit PANEL_HTTPS=1 for a TLS terminator that sets neither.
@@ -66,7 +68,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Site → panel requests: HMAC over "<timestamp>.<body>" with the site's own secret. */
+/** Asset → panel requests: HMAC over "<timestamp>.<body>" with the asset's own secret. */
 async function siteRequest(req) {
   const body = await readBody(req);
   const site = getSite.get(String(req.headers['x-eon-site'] ?? ''));
@@ -86,7 +88,7 @@ async function heartbeat(req, res) {
   const auth = await siteRequest(req);
   if (!auth) return send(res, 401, { error: 'unauthorized' });
   const { site, data: report, body } = auth;
-  // A clone (staging copied from prod) carries the same id and secret. Keep it apart, never overwrite the real site, never give it jobs.
+  // A clone (staging copied from prod) carries the same id and secret. Keep it apart, never overwrite the real asset, never give it jobs.
   if (!sameSite(report.home, site.siteurl)) {
     putClone.run(site.id, String(report.home), now(), now(), body);
     return send(res, 409, { error: 'siteurl_mismatch' });
@@ -94,7 +96,9 @@ async function heartbeat(req, res) {
   putState.run(site.id, now(), body);
   send(res, 200, { ok: true, jobs: takeJobs(site.id) });
   // After responding: on hosts with one PHP worker the site can't answer the probe while it waits for us.
-  putProbe.run(await probeUpgrade(site.siteurl), now(), site.id);
+  if (parseChannels(site.channels).includes('wp')) {
+    putProbe.run(await probeUpgrade(site.siteurl), now(), site.id);
+  }
 }
 
 async function jobResult(req, res) {
@@ -106,22 +110,6 @@ async function jobResult(req, res) {
   send(res, 200, { ok: true });
 }
 
-/** Each warning carries a level: crit = act now, warn = blocks automatic patching, info = pending updates. */
-function warnings(site, report, probe) {
-  const w = [];
-  const add = (level, text) => w.push({ level, text });
-  const f = report.flags ?? {};
-  if (probe !== 403) add('crit', `/wp-content/upgrade/ responde ${probe ?? 'sin respuesta'}`);
-  if (f.disallow_file_mods) add('warn', 'DISALLOW_FILE_MODS');
-  if (f.auto_updater_disabled) add('warn', 'Auto-update apagado');
-  if (f.fs_method !== 'direct') add('warn', `fs_method=${f.fs_method}`);
-  if (report.environment !== site.environment) add('warn', `Entorno ${report.environment} ≠ declarado ${site.environment}`);
-  if (report.php?.sapi === 'cli') add('warn', 'Reporte desde CLI: el PHP puede no ser el de la web');
-  if (report.wp?.updates?.length) add('info', `Core: ${report.wp.updates.join(', ')}`);
-  for (const p of (report.plugins ?? []).filter((p) => p.update)) add('info', `${p.file.split('/')[0]} ${p.version} → ${p.update}`);
-  return w;
-}
-
 function sitesView() {
   const clones = listClones.all();
   return listSites.all().map((r) => {
@@ -131,6 +119,7 @@ function sitesView() {
     const status = age === null ? 'desconocido' : age < STALE_MS ? 'reportando' : 'atrasado';
     const fresh = status === 'reportando';
     const siteClones = clones.filter((c) => c.site_id === r.id);
+    const summary = assetSummary(r, fresh ? report : null);
     return {
       id: r.id,
       label: r.label,
@@ -139,13 +128,16 @@ function sitesView() {
       hosting: r.hosting,
       channels: r.channels,
       siblings: r.siblings,
-      // A site we can't read is unknown, never healthy.
+      adapter: summary.adapter,
+      capabilities: summary.capabilities,
+      summary,
+      // An asset we can't read is unknown, never healthy.
       status,
       received_at: r.received_at,
       upgrade_probe: r.upgrade_probe,
       warnings: [
         ...siteClones.map((c) => ({ level: 'crit', text: `Clon con la misma clave: ${c.siteurl}` })),
-        ...(fresh ? warnings(r, report, r.upgrade_probe) : []),
+        ...(fresh ? assetWarnings(r, report, r.upgrade_probe) : []),
       ],
       clones: siteClones,
       report,
@@ -156,7 +148,11 @@ function sitesView() {
 /** Prometheus text exposition. Counts only: no site names, URLs, tokens or payloads. */
 function metricsText() {
   const states = { reportando: 0, atrasado: 0, desconocido: 0 };
-  for (const site of sitesView()) states[site.status]++;
+  const byAdapter = { wordpress: 0, linux: 0 };
+  for (const site of sitesView()) {
+    states[site.status]++;
+    byAdapter[site.adapter] = (byAdapter[site.adapter] ?? 0) + 1;
+  }
   const group = (table) => db.prepare(`SELECT status, COUNT(*) AS c FROM ${table} GROUP BY status`).all()
     .sort((a, b) => a.status.localeCompare(b.status));
   const lines = [
@@ -166,6 +162,9 @@ function metricsText() {
     '# HELP eon_sites Registered sites by heartbeat state.',
     '# TYPE eon_sites gauge',
     ...Object.entries(states).map(([state, n]) => `eon_sites{state="${state}"} ${n}`),
+    '# HELP eon_assets_by_adapter Registered assets by primary adapter.',
+    '# TYPE eon_assets_by_adapter gauge',
+    ...Object.entries(byAdapter).map(([adapter, n]) => `eon_assets_by_adapter{adapter="${adapter}"} ${n}`),
   ];
   for (const [metric, table] of [['eon_batches', 'batches'], ['eon_steps', 'steps']]) {
     lines.push(`# HELP ${metric} Rows by status.`, `# TYPE ${metric} gauge`);
@@ -203,6 +202,7 @@ function planFromForm(f) {
   const type = f.get('plan_type');
   if (type === 'plugin') return `plugin:${(f.get('plugin_file') ?? '').trim()}`;
   if (type === 'php') return `php:${(f.get('php_version') ?? '').trim()}`;
+  if (type === 'linux-service') return `linux-service:${(f.get('service_name') ?? '').trim()}`;
   return type;
 }
 
@@ -229,6 +229,7 @@ async function route(req, res) {
   // NOT no-referrer: Chromium nulls the Origin header of form POSTs under no-referrer, which would
   // force us to accept "Origin: null". Same-origin keeps the header and still never leaks cross-site.
   res.setHeader('referrer-policy', 'same-origin');
+  res.setHeader('content-security-policy', CSP);
   res.setHeader('cache-control', 'no-store');
   const url = new URL(req.url, 'http://panel');
   const { pathname } = url;
@@ -261,10 +262,11 @@ async function route(req, res) {
     return redirect(res, `/login?next=${encodeURIComponent(`${pathname}${url.search}`)}`);
   }
 
-  const apiBatch = pathname.match(/^\/api\/batches\/([0-9a-f-]{36})(\/approve)?$/);
+  const apiBatch = pathname.match(/^\/api\/batches\/([0-9a-f-]{36})(\/approve|\/expand)?$/);
   const cancelMatch = pathname.match(/^\/batches\/([0-9a-f-]{36})\/cancel$/);
+  const expandMatch = pathname.match(/^\/batches\/([0-9a-f-]{36})\/expand$/);
 
-  // Sites
+  // Sites & Agents
   if (req.method === 'POST' && pathname === '/api/heartbeat') return heartbeat(req, res);
   if (req.method === 'POST' && pathname === '/api/jobs/result') return jobResult(req, res);
 
@@ -277,7 +279,7 @@ async function route(req, res) {
   }
 
   // Actions
-  if (req.method === 'POST' && apiBatch?.[2]) {
+  if (req.method === 'POST' && apiBatch?.[2] === '/approve') {
     let assertion;
     try {
       assertion = JSON.parse(await readBody(req));
@@ -287,18 +289,33 @@ async function route(req, res) {
     const r = approve(apiBatch[1], assertion);
     return send(res, r.status, r.status === 200 ? { ok: true } : { error: r.error });
   }
+  if (req.method === 'POST' && apiBatch?.[2] === '/expand') {
+    const r = expandCanary(apiBatch[1]);
+    return send(res, r.status, r.status === 200 ? { ok: true } : { error: r.error });
+  }
   if (req.method === 'POST' && pathname === '/batches') {
     if (!allow(`batches:${clientIp(req)}`, 30, 60_000)) {
       return redirect(res, '/batches?error=Demasiadas%20tandas%20seguidas.%20Esper%C3%A1%20un%20minuto.');
     }
     const f = await readForm(req);
     try {
-      const r = propose({ plan: planFromForm(f), siteUrls: f.getAll('sites'), title: f.get('title') || undefined, clickupTask: f.get('task') || undefined });
+      const r = propose({
+        plan: planFromForm(f),
+        siteUrls: f.getAll('sites'),
+        title: f.get('title') || undefined,
+        clickupTask: f.get('task') || undefined,
+        rollout: f.get('rollout') || 'auto',
+      });
       if (!r.batch) return redirect(res, `/batches?error=${encodeURIComponent(`Ningún sitio quedó en la tanda: ${r.exclusions.map((e) => `${e.site} (${e.reason})`).join(', ') || 'no elegiste sitios'}`)}`);
       return redirect(res, `/batches?nueva=${r.batch}`);
     } catch (err) {
       return redirect(res, `/batches?error=${encodeURIComponent(err.message)}`);
     }
+  }
+  if (req.method === 'POST' && expandMatch) {
+    const r = expandCanary(expandMatch[1]);
+    if (r.status !== 200) return redirect(res, `/batches?error=${encodeURIComponent(r.error)}`);
+    return redirect(res, '/batches');
   }
   if (req.method === 'POST' && cancelMatch) {
     cancel(cancelMatch[1]);
@@ -320,7 +337,7 @@ async function route(req, res) {
           : null,
       };
       const site = createSite(input);
-      auditEvent('admin', 'site.created', site.id, { label: input.label, siteurl: input.siteurl });
+      auditEvent('admin', 'site.created', site.id, { label: input.label, siteurl: input.siteurl, channels: input.channels });
       return send(res, 201, siteCreatedPage({
         ...input,
         ...site,

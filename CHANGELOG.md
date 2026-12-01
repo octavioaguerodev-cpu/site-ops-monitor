@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 — 2026-12-01
+
+Multi-adapter control plane evolution, canary deployment gates, and live Cloudflare Workers demo.
+
+### Added
+
+- **Adapter & capability contract (`panel/adapters.mjs`):** decouples the control plane from WordPress-specific flags and centralizes planning, rule exclusions, capability resolution and warnings across `wp`, `cpanel` and `linux` adapters (ADR 0006).
+- **Linux host agent (`agent/linux-agent.mjs`):** zero-dependency Node.js outbound agent for Linux nodes/containers. Uses the exact same HMAC-SHA256 heartbeat and edge WebAuthn ES256 passkey manifest verification as the WordPress plugin, with an allowlist of jobs (`linux_clean_tmp`, `linux_security_patch`, `linux_service_reload`, `linux_verify`) and at-most-once execution ledger.
+- **Cross-adapter batches (`health-audit`):** runs integrity and health verification across WordPress sites and Linux hosts in a single passkey-approved batch.
+- **Canary rollout with pause and expansion (`rollout: 'canary'`):** runs only the first eligible asset, pauses at `canary_paused` (`Canary OK · en pausa`) for operator review, and releases the remaining fleet on `POST /batches/:id/expand` (or aborts automatically if the canary fails).
+- **Live 24/7 Cloud Demo (`cloud/worker.mjs`, `cloud/deploy.mjs`):** Cloudflare Workers deployment (<https://site-ops-monitor.octavioaguero-dev.workers.dev>) that directly reuses `panel/adapters.mjs` and `panel/views.mjs`.
+- **Security hardening:** `Content-Security-Policy` header (`default-src 'self'`, `frame-ancestors 'none'`, `form-action 'self'`), strict input validation on plugin paths, PHP versions, service names and asset/cPanel URLs, and per-entry expiry in the fixed-window rate limiter (`panel/limit.mjs`).
+- **Expanded test suites:** 9 unit tests (`npm run test:unit`) and 13 end-to-end Docker lab sections (`npm run lab:test`).
+
 ## 0.3.0 — 2026-12-01
 
 Portfolio hardening pass. The behavior of the jobs is unchanged.

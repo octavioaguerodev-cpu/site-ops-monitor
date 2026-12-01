@@ -1,54 +1,66 @@
 # Demo script (5–7 minutes)
 
-For a clean lab with `wp-a` still on 6.9.4:
+You can run the demo in two ways:
+
+1. **Instant 24/7 Cloud Demo (no Docker required):** open <https://site-ops-monitor.octavioaguero-dev.workers.dev> and log in with password **`lab`**. It runs `panel/adapters.mjs` and `panel/views.mjs` on Cloudflare Workers, with a 1-click ES256 lab passkey button and a **Reiniciar demo** button.
+2. **Full Docker Compose Execution Lab:** runs real WordPress containers, MariaDB, the PHP plugin, a Linux host container running `agent/linux-agent.mjs`, and cPanel/ClickUp doubles.
+
+For a clean local Docker lab with `wp-a` still on 6.9.4 and `linux-a` with 2 pending security patches:
 
 ```sh
 npm run lab:reset
 ```
 
-`npm run lab:test` is the verification command: it resets, runs the assertions, and leaves `wp-a` updated and the demo batches in the audit log. If you ran it before the demo, reset again:
+`npm run lab:test` is the full verification command: it resets, runs all 13 end-to-end assertions, and leaves `wp-a` and `linux-a` updated and the demo batches in the audit log. If you ran it before a live walkthrough, reset again:
 
 ```sh
-npm run lab:test    # verify, leaves the lab updated
-npm run lab:reset   # clean slate for the live demo
+npm run lab:test    # verify all 13 E2E sections, leaves the lab updated
+npm run lab:reset   # clean slate for the live walkthrough
 ```
 
-If the lab is already up and untouched, `npm run lab:up` is idempotent and enough. The panel is at <http://localhost:8080>; the lab password is `lab`. The screenshots in the README were taken after a full test run, so `wp-a` appears already updated there.
+The local panel is at <http://localhost:8080>; the password is `lab`.
 
-## 1. Inventory (1 min)
+## 1. Multi-adapter inventory (1 min)
 
 Open `/` and log in.
 
-- `wp-a` and `wp-b` report; `wp-c` appears as a clone of `wp-a`; `wp-d` stays **desconocido**.
-- `wp-a` shows WordPress 6.9.4 with a same-branch update and an Akismet update.
+- `wp-a` (`wp` adapter), `wp-b` (`wp,cpanel` adapters) and `linux-a` (`linux` adapter) report; `wp-d` stays **desconocido**.
+- `wp-a` shows WordPress 6.9.4, PHP 8.3 (`apache2handler`), a same-branch core update, an Akismet update, and `wp-c` detected as a clone (`Clon con la misma clave: http://wp-c/`).
 - `wp-b` shows `DISALLOW_FILE_MODS`, auto-update off, and PHP 8.1.
-- `wp-c` appears as a clone of `wp-a` under **alertas**, and `wp-a` keeps its own state.
+- `linux-a` shows Alpine Linux, Node 24, 2 pending security updates (`openssl`, `curl`), and 3 temporary files in `/tmp`.
 
-## 2. Proposed batch and exclusions (1 min)
+## 2. Proposed WordPress batch and rule exclusions (1 min)
 
 Open `/batches` → **Nueva tanda** → *Actualizar WordPress (misma rama)* → **Todos** → **Armar tanda**.
 
 - The batch is **Pendiente de aprobación**.
-- `wp-b` is excluded with `DISALLOW_FILE_MODS activo`; `wp-d` with `desconocido: sin heartbeat reciente`.
+- `wp-b` is excluded with `DISALLOW_FILE_MODS activo`; `linux-a` with `sin canal wp`; `wp-d` with `desconocido: sin heartbeat reciente`.
 - The step list for `wp-a` is: backup, block upgrade, external 403 probe, core update, verify, HTTP check.
 
-## 3. Approval (1 min)
+## 3. Approval with WebAuthn passkey (1 min)
 
-Click **Aprobar con passkey**.
+Click **Aprobar con passkey** (or **Simular passkey del lab (ES256)** in the Cloudflare demo).
 
-- In the lab this is a key file behind the same endpoint as the browser; in a browser it asks for fingerprint/PIN.
 - The batch moves to **En curso**, then **Terminada**.
-- The external probe went from non-403 to **403**, the core version matches the target, and `verify` is clean.
+- The external probe went from `404` to **403**, the core version matches `6.9.12`, and `verify` is clean.
 - One ClickUp comment is visible at <http://localhost:9000/_clickup>.
 
-## 4. Rejections (1 min)
+## 4. Linux host security patching (1 min)
 
-The check suite already asserts these; for a live demo, show the audit page and explain:
+`/batches` → *Parches de seguridad (Linux)* → `Lab Linux A` → **Armar tanda** → approve.
 
-- bad HMAC (`401`), stale timestamp (`401`), foreign passkey (`403`), replay (`job ya ejecutado`), job aimed at the clone (`el job es para otra URL`).
-- A cross-site form POST is `403` before it reaches the approval code.
+- `linux-a` verifies the passkey assertion on the edge, cleans `/tmp` (3 files removed), updates `openssl` and `curl`, verifies active services (`nginx`, `sshd`), and the panel confirms `/health` returns `200`.
 
-## 5. PHP rollback (1 min)
+## 5. Multi-adapter Canary rollout with pause and expansion (1 min)
+
+`/batches` → *Auditoría de integridad (WP + Linux)* → **Canary con pausa** → **Todos** → **Armar tanda** → approve.
+
+- Both `http://wp-a` (WordPress) and `http://linux-a:8090` (Linux) are included in the same batch; `wp-b` and `wp-d` are excluded by rule.
+- After approval, only `wp-a` (the canary) runs and finishes `OK`.
+- The batch pauses at **Canary OK · en pausa** while `linux-a`'s steps stay `En espera`.
+- Click **Expandir al resto**: the panel releases wave 2 to `linux-a` and the batch completes as **Terminada**.
+
+## 6. PHP rollback via cPanel adapter (1 min)
 
 `/batches` → *Cambiar PHP (cPanel)* → `ea-php99` → `wp-b` → approve.
 
@@ -56,20 +68,11 @@ The check suite already asserts these; for a live demo, show the audit page and 
 - The batch is **Cortada**; the pending HTTP check is **Cancelado**.
 - Repeat with `ea-php83`: the change succeeds.
 
-## 6. Audit and metrics (30 s)
+## 7. Audit, metrics and encrypted credentials at rest (30 s)
 
-Open `/audit`: proposal, approval, cancellation and finish events, with actor and batch id. No payloads or secrets.
-
-Open `/metrics`: `eon_sites{state="reportando"}`, `eon_batches`/`eon_steps` by status, audit count and uptime. Counts only; no site names, URLs or tokens.
-
-## 7. Credentials at rest (30 s)
-
-The cPanel token is stored encrypted (`enc:v1:`) in SQLite; the key comes from `PANEL_SECRET_KEY`. You can show it without exposing the token:
-
-```sh
-docker compose -f lab/docker-compose.yml exec -T panel \
-  node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/panel.db');console.log(d.prepare('SELECT substr(cpanel_token,1,7) AS prefix FROM sites WHERE cpanel_token IS NOT NULL LIMIT 1').get())"
-```
+- Open `/audit`: proposal, approval, canary expansion, cancellation and finish events, with actor and batch id. No payloads or secrets.
+- Open `/metrics`: `eon_sites{state="reportando"}`, `eon_assets_by_adapter{adapter="wordpress"|"linux"}`, `eon_batches`/`eon_steps` by status, audit count and uptime.
+- The cPanel token is stored encrypted (`enc:v1:`) in SQLite with AES-256-GCM.
 
 ## Cleanup
 

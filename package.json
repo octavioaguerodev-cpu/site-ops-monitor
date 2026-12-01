@@ -1,19 +1,20 @@
 {
   "name": "site-ops-monitor",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Lab demo of a WordPress fleet monitor with allowlisted, passkey-approved maintenance jobs.",
+  "description": "Multi-adapter operations control plane (WordPress, cPanel, Linux) with allowlisted, passkey-approved maintenance jobs and canary rollouts.",
   "license": "MIT",
   "engines": {
     "node": ">=22.5"
   },
   "scripts": {
-    "test:unit": "node --test panel/crypto.test.mjs",
+    "test:unit": "node --test panel/crypto.test.mjs panel/core.test.mjs",
     "lab:up": "node lab/setup.mjs",
     "lab:check": "node lab/check.mjs",
     "lab:down": "docker compose -f lab/docker-compose.yml down",
     "lab:reset": "docker compose -f lab/docker-compose.yml down -v && node lab/setup.mjs",
-    "lab:test": "npm run lab:reset && node lab/check.mjs"
+    "lab:test": "npm run lab:reset && node lab/check.mjs",
+    "cloud:deploy": "node cloud/deploy.mjs"
   }
 }

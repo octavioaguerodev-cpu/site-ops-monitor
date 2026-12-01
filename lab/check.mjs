@@ -37,21 +37,26 @@ async function waitBatch(id, timeoutS = 300) {
 step('el panel exige sesión');
 const anonymousApi = await fetch(`${PANEL}/api/sites`);
 assert.equal(anonymousApi.status, 401, 'la API sin sesión tiene que dar 401');
+assert.match(anonymousApi.headers.get('content-security-policy') ?? '', /default-src 'self'/);
 const anonymousPage = await fetch(`${PANEL}/`, { redirect: 'manual' });
 assert.equal(anonymousPage.status, 303);
 assert.match(anonymousPage.headers.get('location'), /^\/login/);
 
-step('heartbeat de los tres sitios');
+step('heartbeat de los sitios y del nodo Linux');
 assert.equal(heartbeat('wp-a'), 200);
 assert.equal(heartbeat('wp-b'), 200);
 assert.equal(heartbeat('wp-c'), 409, 'el clon tiene que ser rechazado');
+const linuxHb = JSON.parse(docker(['exec', '-T', 'linux-a', 'node', '/app/linux-agent.mjs', '--heartbeat']).trim());
+assert.equal(linuxHb.status, 200);
 // wp-d is registered by setup and has no plugin: it must remain unknown.
 await sleep(2000); // upgrade probe runs after the heartbeat response
 
 let list = await sites();
 let a = bySvc(list, 'wp-a');
 const b = bySvc(list, 'wp-b');
+const linux = list.find((s) => s.siteurl === 'http://linux-a:8090');
 assert.equal(a.status, 'reportando');
+assert.equal(a.adapter, 'wordpress');
 assert.equal(a.report.home, 'http://wp-a/', 'el clon no pisa el estado del sitio real');
 assert.equal(a.report.wp.version, '6.9.4');
 assert.ok(a.report.wp.updates.some((v) => v.startsWith('6.9.')), 'wp-a tiene que tener un update de la rama 6.9');
@@ -59,6 +64,10 @@ assert.deepEqual(a.clones.map((c) => c.siteurl), ['http://wp-c/']);
 assert.notEqual(a.upgrade_probe, 403, 'sin bloqueo, /upgrade/ no puede dar 403');
 assert.equal(b.report.flags.disallow_file_mods, true);
 assert.match(b.report.php.version, /^8\.1\./);
+assert.equal(linux.status, 'reportando');
+assert.equal(linux.adapter, 'linux');
+assert.equal(linux.report.packages.pending_security.length, 2);
+assert.equal(linux.report.disk.tmp_files, 3);
 assert.equal(bySvc(list, 'wp-d').status, 'desconocido');
 
 step('métricas y credenciales en reposo');
@@ -66,8 +75,10 @@ const metrics = await fetch(`${PANEL}/metrics`);
 assert.equal(metrics.status, 200, 'las métricas son públicas');
 const metricsText = await metrics.text();
 assert.match(metricsText, /^eon_up 1$/m);
-assert.match(metricsText, /eon_sites\{state="reportando"\} 2/);
+assert.match(metricsText, /eon_sites\{state="reportando"\} 3/);
 assert.match(metricsText, /eon_sites\{state="desconocido"\} 1/);
+assert.match(metricsText, /eon_assets_by_adapter\{adapter="wordpress"\} 3/);
+assert.match(metricsText, /eon_assets_by_adapter\{adapter="linux"\} 1/);
 const storedToken = docker(['exec', '-T', 'panel', 'node', '-e',
   "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/panel.db');const r=d.prepare('SELECT cpanel_token FROM sites WHERE cpanel_token IS NOT NULL LIMIT 1').get();console.log(r?.cpanel_token??'')"]);
 assert.match(storedToken, /^enc:v1:/, 'el token de cPanel tiene que estar cifrado en SQLite');
@@ -190,6 +201,57 @@ assert.equal((await approveBatch(phpId)).status, 200);
 batch = await waitBatch(phpId);
 assert.equal(batch.status, 'done', dump(batch));
 assert.equal(batch.steps[0].result.to, 'ea-php83');
+
+// ---------------------------------------------------------------- Linux host adapter
+
+step('tanda linux-patch en linux-a y rechazo de replay/clon en el agente Linux');
+const linuxBatchId = await proposeBatch({ plan_type: 'linux-patch', sites: 'http://linux-a:8090' });
+assert.equal((await approveBatch(linuxBatchId)).status, 200);
+batch = await waitBatch(linuxBatchId);
+assert.equal(batch.status, 'done', dump(batch));
+assert.deepEqual(batch.steps.map((s) => s.type), ['linux_clean_tmp', 'linux_security_patch', 'linux_verify', 'agent_health_check']);
+assert.equal(batch.steps[0].result.removed, 3);
+assert.equal(batch.steps[1].result.count, 2);
+assert.equal(batch.steps[3].result.status, 200);
+
+const runLinuxJob = (j) =>
+  JSON.parse(
+    docker(['exec', '-T', 'linux-a', 'node', '/app/linux-agent.mjs', '--run-job', Buffer.from(JSON.stringify(j)).toString('base64')]).trim(),
+  );
+const linuxVerifyStep = batch.steps.find((s) => s.type === 'linux_verify');
+const linuxJob = { id: linuxVerifyStep.id, payload: linuxVerifyStep.payload, approval: batch.approval };
+assert.equal(runLinuxJob(linuxJob).error, 'job ya ejecutado');
+assert.equal(runLinuxJob({ ...linuxJob, payload: linuxJob.payload.replace('"linux_verify"', '"linux_clean_tmp"') }).error, 'el job no está en la tanda aprobada');
+assert.equal(runLinuxJob({ ...linuxJob, approval: { ...linuxJob.approval, signature: batch.approval.signature.replace(/^.{8}/, 'AAAAAAAA') } }).error, 'la passkey no es de un aprobador de este sitio');
+
+// ---------------------------------------------------------------- Canary multi-adapter rollout
+
+step('despliegue canary multi-adaptador (wp-a + linux-a) con pausa y expansión');
+const canaryId = await proposeBatch({ plan_type: 'health-audit', rollout: 'canary', sites: 'all', title: 'Auditoría canary' });
+batch = await api(`/api/batches/${canaryId}`);
+assert.equal(batch.rollout, 'canary');
+assert.deepEqual(batch.steps.map((s) => [s.site, s.type]), [
+  ['http://wp-a', 'verify'],
+  ['http://wp-a', 'http_check'],
+  ['http://linux-a:8090', 'linux_verify'],
+  ['http://linux-a:8090', 'agent_health_check'],
+]);
+assert.equal((await approveBatch(canaryId)).status, 200);
+
+// Wait until canary asset (wp-a) finishes and the batch pauses before releasing linux-a
+for (let i = 0; i < 60; i++) {
+  batch = await api(`/api/batches/${canaryId}`);
+  if (batch.canary_paused) break;
+  await sleep(1000);
+}
+assert.equal(batch.canary_paused, true, 'la tanda canary tiene que pausar después del primer activo');
+assert.deepEqual(batch.steps.map((s) => s.status), ['ok', 'ok', 'pending', 'pending']);
+
+const expandRes = await panelFetch(`/api/batches/${canaryId}/expand`, { method: 'POST' });
+assert.equal(expandRes.status, 200);
+batch = await waitBatch(canaryId);
+assert.equal(batch.status, 'done', dump(batch));
+assert.deepEqual(batch.steps.map((s) => s.status), ['ok', 'ok', 'ok', 'ok']);
 
 clickup = await (await fetch('http://127.0.0.1:9000/_clickup')).json();
 assert.equal(clickup.length, 1, 'sin tarea de ClickUp no se comenta');

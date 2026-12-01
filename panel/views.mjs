@@ -31,8 +31,8 @@ nav a.on{background:linear-gradient(180deg,#2a7bf0,var(--blue));color:var(--whit
 h1{font:600 38px/1.15 Poppins,sans-serif;color:var(--white);margin:12px 0 8px;letter-spacing:-.01em}
 h1 em,h2 em{font:italic 400 1.08em "Instrument Serif",Georgia,serif;color:var(--accent)}
 h2{font:600 20px/1.3 Poppins,sans-serif;color:var(--white);margin:0}
-.lead{margin:0 0 32px;max-width:720px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:28px}
+.lead{margin:0 0 32px;max-width:760px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:28px}
 .card{background:var(--glass);border:1px solid var(--line);border-radius:var(--radius);backdrop-filter:blur(8px)}
 .stat{padding:18px 20px}
 .stat b{display:block;font:600 30px/1.1 Poppins,sans-serif;color:var(--white);margin-top:10px}
@@ -61,6 +61,7 @@ tr:last-child td{border-bottom:0}
 .batch-head .meta{margin-top:6px}
 .batch-head .pill{margin-left:auto}
 .approve{margin:20px 0 4px;padding:16px 18px;border-radius:14px;border:1px solid rgba(102,163,255,.35);background:linear-gradient(180deg,rgba(15,97,219,.18),rgba(15,97,219,.06));display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.approve.canary{border-color:rgba(252,211,77,.45);background:linear-gradient(180deg,rgba(252,211,77,.14),rgba(252,211,77,.04))}
 .approve p{margin:0;color:var(--white);flex:1;min-width:260px}
 code.cmd{display:block;padding:12px 14px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);user-select:all;overflow-x:auto;white-space:pre}
 .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border-radius:999px;border:0;cursor:pointer;font:600 13px Poppins,sans-serif;color:var(--white);background:linear-gradient(180deg,#2a7bf0,var(--blue));box-shadow:0 8px 28px rgba(15,97,219,.45)}
@@ -120,7 +121,7 @@ function layout({ title, active, refresh, body, script = '', nav = true }) {
 ${nav ? `<nav>${link('/', 'sites', 'Sitios')}${link('/batches', 'batches', 'Tandas')}${link('/approvers', 'approvers', 'Aprobadores')}${link('/audit', 'audit', 'Auditoría')}</nav>
 <form class="inline" method="post" action="/logout"><button class="btn ghost small" type="submit">Salir</button></form>` : ''}</header>
 ${body}
-<footer>Site Ops Monitor · panel de monitoreo y parcheo${refresh ? ' · se actualiza solo cada ' + refresh + ' s' : ''}</footer>
+<footer>Site Ops Monitor · plano de control y parcheo con aprobación humana${refresh ? ' · se actualiza solo cada ' + refresh + ' s' : ''}</footer>
 </div>${script ? `<script>${script}</script>` : ''}</body></html>`;
 }
 
@@ -161,7 +162,7 @@ export function auditPage(rows) {
     .join('');
   const content = `<span class="eyebrow">Trazabilidad</span>
 <h1>Historial de <em>auditoría</em></h1>
-<p class="lead">Quién propuso, aprobó o canceló cada tanda, y cómo terminó. Sin payloads ni secretos.</p>
+<p class="lead">Quién propuso, aprobó, expandió o canceló cada tanda, y cómo terminó. Sin payloads ni secretos.</p>
 <div class="card">${rows.length ? `<table><tr><th>Fecha</th><th>Actor</th><th>Acción</th><th>Sujeto</th><th>Detalle</th></tr>${body}</table>` : '<div class="empty">Todavía no hay eventos.</div>'}</div>`;
   return layout({ title: 'Auditoría', active: 'audit', body: content });
 }
@@ -178,7 +179,7 @@ export function sitesPage(sites, { error } = {}) {
   const crit = count((s) => s.warnings.some((w) => w.level === 'crit'));
   const updates = count((s) => s.warnings.some((w) => w.level === 'info'));
   const stats = `<div class="stats">
-  <div class="card stat"><span class="eyebrow">Sitios</span><b>${sites.length}</b></div>
+  <div class="card stat"><span class="eyebrow">Activos</span><b>${sites.length}</b></div>
   <div class="card stat ok"><span class="eyebrow">Reportando</span><b>${reporting}</b></div>
   <div class="card stat ${stale ? 'warn' : ''}"><span class="eyebrow">Atrasados</span><b>${stale}</b></div>
   <div class="card stat ${unknown ? 'crit' : ''}"><span class="eyebrow">Desconocidos</span><b>${unknown}</b></div>
@@ -187,64 +188,80 @@ export function sitesPage(sites, { error } = {}) {
 </div>`;
   const rows = sites
     .map((s) => {
-      const r = s.report;
+      const sum = s.summary ?? { primary: s.report?.wp?.version ?? '—', runtime: s.report?.php?.version ?? '—', runtimeSub: s.report?.php?.sapi ?? '' };
       return `<tr>
   <td class="site"><b>${esc(s.label)}</b><br><span class="mono">${esc(s.siteurl)}</span><br>
     <small>${esc(s.environment)} · ${esc(s.hosting || 'sin hosting')} · canales: ${esc(s.channels || '—')}</small>
     ${s.siblings ? `<br><small>Hermanas: ${esc(s.siblings)}</small>` : ''}</td>
   <td><span class="pill ${STATUS_PILL[s.status] ?? 'crit'}">${esc(s.status)}</span><br><small class="muted">${esc(ago(s.received_at))}</small></td>
-  <td class="mono">${esc(r?.wp?.version ?? '—')}</td>
-  <td><span class="mono">${esc(r?.php?.version ?? '—')}</span>${r ? `<br><small class="muted">${esc(r.php.sapi)}</small>` : ''}</td>
+  <td class="mono">${esc(sum.primary)}</td>
+  <td><span class="mono">${esc(sum.runtime)}</span>${sum.runtimeSub ? `<br><small class="muted">${esc(sum.runtimeSub)}</small>` : ''}</td>
   <td><div class="chips">${s.warnings.map((w) => `<span class="chip ${w.level}">${esc(w.text)}</span>`).join('') || '<span class="muted">Sin avisos</span>'}</div></td>
 </tr>`;
     })
     .join('');
-  const body = `<span class="eyebrow">Inventario</span>
-<h1>Estado de los <em>sitios</em></h1>
-<p class="lead">Lo que cada sitio informa sobre sí mismo. Un sitio que no reporta queda como desconocido, nunca como sano.</p>
+  const body = `<span class="eyebrow">Inventario multi-adaptador</span>
+<h1>Estado de los <em>sitios y nodos</em></h1>
+<p class="lead">Cada activo informa su estado real desde adentro (plugin WordPress o agente Linux). Un activo que no reporta queda como desconocido, nunca como sano.</p>
 ${banner(error)}
 ${stats}
-<details class="card panel-form"${error ? ' open' : ''}><summary>Agregar un sitio</summary>
+<details class="card panel-form"${error ? ' open' : ''}><summary>Agregar un sitio o nodo</summary>
 <form class="form" method="post" action="/sites">
-  <label class="field">Nombre<input type="text" name="label" required placeholder="Mi sitio (producción)"></label>
-  <label class="field">URL de la home<input type="url" name="siteurl" required placeholder="https://www.ejemplo.com.ar"></label>
+  <label class="field">Nombre<input type="text" name="label" required placeholder="Mi activo (producción)"></label>
+  <label class="field">URL del activo<input type="url" name="siteurl" required placeholder="https://www.ejemplo.com.ar"></label>
   <label class="field">Entorno<select name="environment"><option value="production">Producción</option><option value="staging">Staging</option><option value="development">Desarrollo</option></select></label>
-  <label class="field">Hosting<input type="text" name="hosting" placeholder="Banahosting, SiteGround, Pressable…"></label>
-  <div class="field full"><label class="field">Canales</label><div class="checks">
-    <label class="check"><input type="checkbox" name="channels" value="wp" checked> Plugin en WordPress</label>
+  <label class="field">Hosting / Infra<input type="text" name="hosting" placeholder="Banahosting, VPS, Docker, AWS…"></label>
+  <div class="field full"><label class="field">Adaptadores / Canales</label><div class="checks">
+    <label class="check"><input type="checkbox" name="channels" value="wp" checked> WordPress (plugin)</label>
     <label class="check"><input type="checkbox" name="channels" value="cpanel"> cPanel (para cambiar PHP)</label>
+    <label class="check"><input type="checkbox" name="channels" value="linux"> Linux (agente de nodo)</label>
   </div></div>
-  <label class="field full">Otras instalaciones en la misma cuenta<input type="text" name="siblings" placeholder="public_html/old, otro-dominio.com…"><span class="hint">Las que el plugin no ve: quedan anotadas para no olvidarlas.</span></label>
+  <label class="field full">Otras instalaciones en la misma cuenta<input type="text" name="siblings" placeholder="public_html/old, otro-servicio…"><span class="hint">Las que el agente no ve: quedan anotadas para no olvidarlas.</span></label>
   <label class="field">cPanel: URL<input type="url" name="cpanel_url" placeholder="https://servidor:2083"></label>
   <label class="field">cPanel: usuario<input type="text" name="cpanel_user"></label>
   <label class="field">cPanel: token<input type="password" name="cpanel_token" autocomplete="off"></label>
   <label class="field">cPanel: dominio (vhost)<input type="text" name="cpanel_vhost" placeholder="ejemplo.com.ar"></label>
-  <div class="full"><button class="btn" type="submit">Agregar sitio</button></div>
+  <div class="full"><button class="btn" type="submit">Agregar activo</button></div>
 </form></details>
-<div class="card">${sites.length ? `<table><tr><th>Sitio</th><th>Estado</th><th>WordPress</th><th>PHP</th><th>Avisos</th></tr>${rows}</table>` : '<div class="empty">No hay sitios cargados.</div>'}</div>`;
+<div class="card">${sites.length ? `<table><tr><th>Sitio</th><th>Estado</th><th>WordPress / OS</th><th>PHP / Runtime</th><th>Avisos</th></tr>${rows}</table>` : '<div class="empty">No hay sitios cargados.</div>'}</div>`;
   return layout({ title: 'Sitios', active: 'sites', body });
 }
 
-/** Shown once after creating a site: the secret is not stored anywhere the UI can show it again. */
+/** Shown once after creating an asset: the secret is not stored anywhere the UI can show it again. */
 export function siteCreatedPage(s) {
+  const isLinux = String(s.channels ?? '').split(',').includes('linux');
   const php = (k, v) => `define( '${k}', '${String(v).replace(/'/g, "\\'")}' );`;
-  const config = [
-    php('EON_MONITOR_URL', s.panelUrl),
-    php('EON_MONITOR_SITE_ID', s.id),
-    php('EON_MONITOR_SECRET', s.secret),
-    php('EON_MONITOR_APPROVER_KEYS', s.approverKeys),
-  ].join('\n');
-  const body = `<span class="eyebrow">Sitio agregado</span>
-<h1>${esc(s.label)} <em>listo</em></h1>
-<div class="banner ok">El sitio quedó cargado. Esta pantalla es la única vez que se muestra la clave secreta: copiala ahora.</div>
-<section class="card batch">
-<h2>Conectar el sitio</h2>
-<ol class="lead">
+  const config = isLinux
+    ? [
+        `EON_MONITOR_URL=${s.panelUrl}`,
+        `EON_MONITOR_SITE_ID=${s.id}`,
+        `EON_MONITOR_SECRET=${s.secret}`,
+        `EON_MONITOR_APPROVER_KEYS=${s.approverKeys}`,
+        `EON_AGENT_URL=${s.siteurl}`,
+      ].join('\n')
+    : [
+        php('EON_MONITOR_URL', s.panelUrl),
+        php('EON_MONITOR_SITE_ID', s.id),
+        php('EON_MONITOR_SECRET', s.secret),
+        php('EON_MONITOR_APPROVER_KEYS', s.approverKeys),
+      ].join('\n');
+  const instructions = isLinux
+    ? `<ol class="lead">
+  <li>Copiá <span class="mono">agent/linux-agent.mjs</span> al nodo Linux (Node.js &ge; 22).</li>
+  <li>Exportá estas variables de entorno y levantá el agente:</li>
+</ol>`
+    : `<ol class="lead">
   <li>Subí el plugin <span class="mono">site-ops-monitor</span> a <span class="mono">wp-content/plugins/</span> (o a <span class="mono">mu-plugins/</span>) y activalo.</li>
   <li>Pegá estas líneas en <span class="mono">wp-config.php</span>, arriba de <span class="mono">/* That's all, stop editing! */</span>:</li>
-</ol>
+</ol>`;
+  const body = `<span class="eyebrow">Activo agregado</span>
+<h1>${esc(s.label)} <em>listo</em></h1>
+<div class="banner ok">El activo quedó cargado. Esta pantalla es la única vez que se muestra la clave secreta: copiala ahora.</div>
+<section class="card batch">
+<h2>Conectar el activo</h2>
+${instructions}
 <code class="cmd mono">${esc(config)}</code>
-<p class="muted" style="margin-top:14px">En menos de una hora el sitio aparece como "reportando". Si no aparece, sigue como desconocido.</p>
+<p class="muted" style="margin-top:14px">En cuanto envíe su primer heartbeat aparece como "reportando". Si no aparece, sigue como desconocido.</p>
 <p style="margin-top:22px"><a class="btn" href="/">Volver a sitios</a></p>
 </section>`;
   return layout({ title: 'Sitio agregado', active: 'sites', body });
@@ -276,6 +293,11 @@ const JOB_LABEL = {
   verify: 'Verificar checksums, admins y uploads',
   http_check: 'Home y login en 200',
   set_php: 'Cambiar PHP (cPanel)',
+  linux_clean_tmp: 'Limpiar temporales (/tmp)',
+  linux_security_patch: 'Aplicar parches de seguridad (Linux)',
+  linux_service_reload: 'Recargar servicio (Linux)',
+  linux_verify: 'Verificar servicios y salud del nodo',
+  agent_health_check: 'Comprobar /health del agente en 200',
 };
 
 function summary(step) {
@@ -291,6 +313,11 @@ function summary(step) {
     case 'set_php': return r.unchanged ? `Ya estaba en ${r.to}` : `${r.from} → ${r.to}`;
     case 'verify': return 'Checksums, admins y uploads limpios';
     case 'http_check': return `Home ${r.home} · login ${r.login}`;
+    case 'linux_clean_tmp': return `${r.removed ?? 0} archivos temporales eliminados`;
+    case 'linux_security_patch': return (r.updated ?? []).join(', ') || 'Paquetes al día';
+    case 'linux_service_reload': return `${r.service} activo (recargas: ${r.reloads})`;
+    case 'linux_verify': return `Nodo ${r.hostname} · servicios OK · kernel ${r.kernel}`;
+    case 'agent_health_check': return `/health responde ${r.status}`;
     default: return 'OK';
   }
 }
@@ -298,7 +325,13 @@ function summary(step) {
 function stepRow(s) {
   const [label, cls] = STEP_STATUS[s.status] ?? [s.status, ''];
   const params = s.payload ? JSON.parse(s.payload).params : {};
-  const detail = s.type === 'plugin_update' ? params.file : s.type === 'core_update_minor' || s.type === 'set_php' ? `→ ${params.version}` : '';
+  const detail = s.type === 'plugin_update'
+    ? params.file
+    : s.type === 'core_update_minor' || s.type === 'set_php'
+      ? `→ ${params.version}`
+      : s.type === 'linux_service_reload'
+        ? params.service
+        : '';
   const sum = summary(s);
   return `<div class="step ${esc(s.status)}">
   <span class="num">${s.seq + 1}</span>
@@ -311,7 +344,9 @@ function stepRow(s) {
 }
 
 function batchCard(b, highlight) {
-  const [label, cls] = BATCH_STATUS[b.status] ?? [b.status, ''];
+  const [label, cls] = b.canary_paused
+    ? ['Canary OK · en pausa', 'warn']
+    : (BATCH_STATUS[b.status] ?? [b.status, '']);
   let lastSite = null;
   const steps = b.steps
     .map((s) => {
@@ -322,18 +357,23 @@ function batchCard(b, highlight) {
     .join('');
   const meta = [
     `Plan <span class="mono">${esc(b.plan)}</span>`,
+    b.rollout === 'canary' ? 'despliegue canary' : null,
     `creada ${esc(ago(b.created_at))}`,
     b.clickup_task ? `tarea ${esc(b.clickup_task)}` : null,
     b.approved_by ? `aprobada por ${esc(b.approved_by)} ${esc(ago(b.approved_at))}` : null,
     b.report_status ? `ClickUp: ${esc(b.report_status)}` : null,
   ].filter(Boolean).join(' · ');
   const cancelBtn = ['proposed', 'running'].includes(b.status)
-    ? `<form class="inline" method="post" action="/batches/${esc(b.id)}/cancel" onsubmit="return confirm('¿Cancelar la tanda? Lo que ya se ejecutó no se deshace.')"><button class="btn ghost" type="submit">Cancelar</button></form>`
+    ? `<form class="inline" method="post" action="/batches/${esc(b.id)}/cancel" data-confirm="¿Cancelar la tanda? Lo que ya se ejecutó no se deshace."><button class="btn ghost" type="submit">Cancelar</button></form>`
+    : '';
+  const canaryGate = b.canary_paused
+    ? `<div class="approve canary"><p>El primer activo (canary) completó todos sus pasos y verificaciones sin errores. Confirmá para liberar el resto de la tanda.</p>
+<form class="inline" method="post" action="/batches/${esc(b.id)}/expand"><button class="btn" type="submit">Expandir al resto</button></form>${cancelBtn}</div>`
     : '';
   return `<section class="card batch${b.id === highlight ? ' new' : ''}" id="b-${esc(b.id)}">
 <div class="batch-head"><div><h2>${esc(b.title)}</h2><div class="meta muted">${meta}</div></div><span class="pill ${cls}">${esc(label)}</span></div>
 ${b.status === 'proposed' ? `<div class="approve"><p>Revisá los pasos. Al aprobar, tu dispositivo te pide la huella, el PIN o Windows Hello.</p>
-<button class="btn" type="button" data-approve="${esc(b.id)}">Aprobar con passkey</button>${cancelBtn}</div>` : cancelBtn ? `<div style="margin-top:16px">${cancelBtn}</div>` : ''}
+<button class="btn" type="button" data-approve="${esc(b.id)}">Aprobar con passkey</button>${cancelBtn}</div>` : canaryGate || (cancelBtn ? `<div style="margin-top:16px">${cancelBtn}</div>` : '')}
 ${b.exclusions.length ? `<div class="excluded"><span class="eyebrow">Excluidos por regla</span><div class="chips">${b.exclusions.map((e) => `<span class="chip warn">${esc(e.site)} · ${esc(e.reason)}</span>`).join('')}</div></div>` : ''}
 <div class="steps">${steps}</div>
 </section>`;
@@ -347,15 +387,23 @@ function newBatchForm(sites) {
   <div class="field full"><label class="field">Qué hacer</label><div class="checks">
     ${plan('core-minor', 'Actualizar WordPress (misma rama)', true)}
     ${plan('block-upgrade', 'Solo bloquear /wp-content/upgrade/')}
-    ${plan('plugin', 'Actualizar un plugin')}
+    ${plan('plugin', 'Actualizar un plugin (WP)')}
     ${plan('php', 'Cambiar PHP (cPanel)')}
+    ${plan('linux-patch', 'Parches de seguridad (Linux)')}
+    ${plan('linux-service', 'Recargar servicio (Linux)')}
+    ${plan('health-audit', 'Auditoría de integridad (WP + Linux)')}
   </div></div>
   <label class="field">Plugin<input type="text" name="plugin_file" placeholder="akismet/akismet.php"><span class="hint">Solo si elegiste "Actualizar un plugin".</span></label>
   <label class="field">Versión de PHP<input type="text" name="php_version" placeholder="ea-php83"><span class="hint">Solo si elegiste "Cambiar PHP".</span></label>
-  <div class="field full"><label class="field">En qué sitios</label><div class="checks">
+  <label class="field">Servicio Linux<input type="text" name="service_name" placeholder="nginx"><span class="hint">Solo si elegiste "Recargar servicio".</span></label>
+  <div class="field full"><label class="field">Estrategia de despliegue</label><div class="checks">
+    <label class="check"><input type="radio" name="rollout" value="auto" checked> Continuo (frena ante el primer fallo)</label>
+    <label class="check"><input type="radio" name="rollout" value="canary"> Canary con pausa (valida el primer activo antes de expandir)</label>
+  </div></div>
+  <div class="field full"><label class="field">En qué sitios / nodos</label><div class="checks">
     <label class="check"><input type="checkbox" name="sites" value="all"> Todos</label>
     ${sites.map((s) => `<label class="check"><input type="checkbox" name="sites" value="${esc(s.siteurl)}"> ${esc(s.label)}</label>`).join('')}
-  </div><span class="hint">Los que no se pueden tocar quedan afuera solos y la tanda dice por qué.</span></div>
+  </div><span class="hint">Los que no soportan la capacidad o tienen restricciones quedan afuera solos y la tanda dice por qué.</span></div>
   <label class="field">Título<input type="text" name="title" placeholder="CVE-2026-119977"></label>
   <label class="field">Tarea de ClickUp<input type="text" name="task" placeholder="86b1abcde"><span class="hint">Al terminar se deja un comentario ahí.</span></label>
   <div class="full"><button class="btn" type="submit">Armar tanda</button></div>
@@ -363,6 +411,9 @@ function newBatchForm(sites) {
 }
 
 const APPROVE_JS = `${B64}
+document.querySelectorAll('form[data-confirm]').forEach((f) => f.addEventListener('submit', (ev) => {
+  if (!confirm(f.dataset.confirm)) ev.preventDefault();
+}));
 document.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', async () => {
   btn.disabled = true;
   const id = btn.dataset.approve;
@@ -381,10 +432,10 @@ document.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListene
 }));`;
 
 export function batchesPage(batches, { sites = [], error, highlight } = {}) {
-  const live = batches.some((b) => b.status === 'running');
-  const body = `<span class="eyebrow">Parcheo</span>
+  const live = batches.some((b) => b.status === 'running' && !b.canary_paused);
+  const body = `<span class="eyebrow">Operaciones</span>
 <h1>Tandas de <em>trabajo</em></h1>
-<p class="lead">Cada tanda corre paso a paso. Si un paso falla, la tanda se corta y no sigue con el próximo sitio.</p>
+<p class="lead">Cada tanda corre paso a paso sobre los adaptadores compatibles. Si un paso falla, la tanda se corta y no sigue con el próximo activo.</p>
 ${banner(error)}
 ${newBatchForm(sites)}
 ${batches.length ? batches.map((b) => batchCard(b, highlight)).join('') : '<div class="card empty">Todavía no hay tandas.</div>'}`;
@@ -416,7 +467,7 @@ document.getElementById('reg').addEventListener('submit', async (ev) => {
 export function approversPage(names) {
   const body = `<span class="eyebrow">Seguridad</span>
 <h1>Quién <em>aprueba</em></h1>
-<p class="lead">Ninguna tanda corre sin la passkey de un aprobador: huella, PIN o Windows Hello. La clave privada queda en el dispositivo; ni el Monitor ni los sitios la tienen.</p>
+<p class="lead">Ninguna tanda corre sin la passkey de un aprobador: huella, PIN o Windows Hello. La clave privada queda en el dispositivo; ni el Monitor ni los agentes la tienen.</p>
 <section class="card batch">
 <h2>Aprobadores activos</h2>
 <div class="chips" style="margin-top:14px">${names.map((n) => `<span class="chip info">${esc(n)}</span>`).join('') || '<span class="muted">Ninguno: nadie puede aprobar todavía.</span>'}</div>
@@ -432,9 +483,10 @@ export function approversPage(names) {
   <code class="cmd mono" id="line"></code>
   <ol class="muted" style="margin-top:14px">
     <li>En el Monitor: variable <span class="mono">APPROVER_KEYS</span>, y reiniciarlo.</li>
-    <li>En cada sitio: <span class="mono">EON_MONITOR_APPROVER_KEYS</span> en <span class="mono">wp-config.php</span>.</li>
+    <li>En cada sitio WordPress: <span class="mono">EON_MONITOR_APPROVER_KEYS</span> en <span class="mono">wp-config.php</span>.</li>
+    <li>En cada nodo Linux: variable <span class="mono">EON_MONITOR_APPROVER_KEYS</span> del agente.</li>
   </ol>
-  <p class="hint">Se pide a mano a propósito: si alguien entra al Monitor no puede sumarse como aprobador de los sitios.</p>
+  <p class="hint">Se pide a mano a propósito: si alguien entra al Monitor no puede sumarse como aprobador de los activos.</p>
 </div>
 </section>`;
   return layout({ title: 'Aprobadores', active: 'approvers', body, script: REGISTER_JS });

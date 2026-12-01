@@ -1,18 +1,20 @@
 // Batches: propose → approve (passkey on the approver's device, not the panel) → run step by step → one ClickUp comment.
 import { createHash, randomUUID, verify } from 'node:crypto';
+import { SIGNED_JOBS, STALE_MS, parseChannels, planAsset } from './adapters.mjs';
 import { decryptSecret } from './crypto.mjs';
 import { auditEvent, db, now, siteUrl } from './store.mjs';
 import { log } from './log.mjs';
+
+export { STALE_MS };
 
 const JOB_TTL_S = 24 * 3600;
 const SITE_STEP_TIMEOUT_MS = 30 * 60_000;
 // A released step waits for the site's next heartbeat (hourly). 90 min leaves room for one missed kick.
 const RELEASED_TIMEOUT_MS = 90 * 60_000;
-export const STALE_MS = 3 * 3600_000; // heartbeat is hourly: 3 missed = unknown
 
 /**
  * Approver passkeys: comma-separated "Name:<SPKI base64 of the P-256 public key>", as /approvers prints them.
- * The same line goes in each site's EON_MONITOR_APPROVER_KEYS.
+ * The same line goes in each asset's EON_MONITOR_APPROVER_KEYS.
  */
 export const approverKeys = () =>
   (process.env.APPROVER_KEYS ?? '').split(',').map((k) => k.trim()).filter(Boolean).map((entry) => {
@@ -59,7 +61,7 @@ const q = {
     `SELECT DISTINCT st.site_id FROM steps st JOIN batches b ON b.id = st.batch_id WHERE b.status IN ('proposed', 'running')`,
   ),
   insertBatch: db.prepare(
-    'INSERT INTO batches (id, title, plan, clickup_task, status, exclusions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO batches (id, title, plan, rollout, clickup_task, status, exclusions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   ),
   insertStep: db.prepare(
     `INSERT INTO steps (id, batch_id, seq, site_id, executor, type, payload, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
@@ -71,6 +73,7 @@ const q = {
   setStep: db.prepare('UPDATE steps SET status = ?, result = ?, updated_at = ? WHERE id = ?'),
   setBatch: db.prepare('UPDATE batches SET status = ?, finished_at = ? WHERE id = ?'),
   approveBatch: db.prepare(`UPDATE batches SET status = 'running', approval = ?, approved_by = ?, approved_at = ? WHERE id = ? AND status = 'proposed'`),
+  expandBatch: db.prepare(`UPDATE batches SET canary_expanded = 1 WHERE id = ? AND status = 'running'`),
   setReport: db.prepare('UPDATE batches SET report_status = ? WHERE id = ?'),
   cancelSteps: db.prepare(`UPDATE steps SET status = 'cancelled', updated_at = ? WHERE batch_id = ? AND status IN ('pending', 'released')`),
   releasedFor: db.prepare(
@@ -82,78 +85,16 @@ const q = {
   runningPanel: db.prepare(`SELECT * FROM steps WHERE status = 'running' AND executor = 'panel'`),
 };
 
-const branch = (v) => v.split('.').slice(0, 2).join('.');
-const cmpVersion = (a, b) => {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
-  }
-  return 0;
-};
-
-/** Steps for one site, or a string saying why the site is left out. Exceptions stop by rule, not by opinion. */
-function planSite(plan, site, report) {
-  const fresh = site.received_at && Date.now() - Date.parse(site.received_at) < STALE_MS;
-  if (!fresh) return 'desconocido: sin heartbeat reciente';
-  const channels = site.channels.split(',').map((c) => c.trim());
-  const admins = (report.admins ?? []).map((a) => a.user_login);
-
-  if (plan.startsWith('php:')) {
-    if (!channels.includes('cpanel') || !site.cpanel_url) return 'sin canal cpanel';
-    return [
-      { executor: 'panel', type: 'set_php', params: { version: plan.slice(4) } },
-      { executor: 'panel', type: 'http_check' },
-    ];
-  }
-
-  if (!channels.includes('wp')) return 'sin canal wp';
-  const f = report.flags ?? {};
-  if (f.disallow_file_mods) return 'DISALLOW_FILE_MODS activo';
-  if (f.automatic_updater_disabled || f.auto_updater_disabled) return 'auto-update apagado a propósito';
-  if (f.fs_method !== 'direct') return `fs_method=${f.fs_method}: el upgrader pediría credenciales`;
-
-  if (plan === 'block-upgrade') {
-    return [
-      { executor: 'site', type: 'block_upgrade' },
-      { executor: 'panel', type: 'probe_upgrade' },
-    ];
-  }
-  if (plan === 'core-minor') {
-    const current = report.wp.version;
-    const target = (report.wp.updates ?? [])
-      .filter((v) => branch(v) === branch(current) && cmpVersion(v, current) > 0)
-      .sort(cmpVersion)
-      .pop();
-    if (!target) return `sin update en la rama ${branch(current)} (no se salta de rama)`;
-    return [
-      { executor: 'site', type: 'backup_db' },
-      { executor: 'site', type: 'block_upgrade' },
-      { executor: 'panel', type: 'probe_upgrade' },
-      { executor: 'site', type: 'core_update_minor', params: { from: current, version: target } },
-      { executor: 'site', type: 'verify', params: { admins } },
-      { executor: 'panel', type: 'http_check' },
-    ];
-  }
-  if (plan.startsWith('plugin:')) {
-    const file = plan.slice(7);
-    const plugin = (report.plugins ?? []).find((p) => p.file === file);
-    if (!plugin) return `plugin ${file} no instalado`;
-    if (!plugin.update) return `plugin ${file} sin update`;
-    return [
-      { executor: 'site', type: 'backup_db' },
-      { executor: 'site', type: 'plugin_update', params: { file, from: plugin.version, version: plugin.update } },
-      { executor: 'site', type: 'verify', params: { admins } },
-      { executor: 'panel', type: 'http_check' },
-    ];
-  }
-  throw new Error(`plan desconocido: ${plan}`);
+function isCanaryPaused(b, steps) {
+  if (b?.status !== 'running' || b.rollout !== 'canary' || b.canary_expanded || !steps.length) return false;
+  const firstSite = steps[0].site_id;
+  return steps.some((s) => s.site_id !== firstSite)
+    && steps.filter((s) => s.site_id === firstSite).every((s) => s.status === 'ok');
 }
 
-const SIGNED = new Set(['backup_db', 'block_upgrade', 'core_update_minor', 'plugin_update', 'verify', 'set_php']);
-
 /** Creates a proposed batch. `siteUrls` = list of registered siteurls, or ['all']. */
-export function propose({ plan, siteUrls, title, clickupTask }) {
+export function propose({ plan, siteUrls, title, clickupTask, rollout = 'auto' }) {
+  const mode = rollout === 'canary' ? 'canary' : 'auto';
   const all = q.sites.all();
   const chosen = siteUrls.includes('all') ? all : siteUrls.map((u) => {
     const s = all.find((x) => x.siteurl === u);
@@ -166,14 +107,14 @@ export function propose({ plan, siteUrls, title, clickupTask }) {
   const exclusions = [];
   const steps = [];
   for (const site of chosen) {
-    const planned = busy.has(site.id) ? 'ya tiene un batch activo' : planSite(plan, site, site.report ? JSON.parse(site.report) : {});
+    const planned = busy.has(site.id) ? 'ya tiene un batch activo' : planAsset(plan, site, site.report ? JSON.parse(site.report) : {});
     if (typeof planned === 'string') {
       exclusions.push({ site: site.siteurl, reason: planned });
       continue;
     }
     for (const s of planned) {
       const id = randomUUID();
-      const payload = SIGNED.has(s.type)
+      const payload = SIGNED_JOBS.has(s.type)
         ? JSON.stringify({ v: 1, id, batch_id: batchId, site_id: site.id, home: site.siteurl, type: s.type, params: s.params ?? {}, expires_at: expiresAt })
         : null;
       steps.push({ id, site, ...s, payload });
@@ -182,15 +123,15 @@ export function propose({ plan, siteUrls, title, clickupTask }) {
   if (!steps.length) return { batch: null, exclusions };
   db.exec('BEGIN');
   try {
-    q.insertBatch.run(batchId, title ?? plan, plan, clickupTask ?? null, 'proposed', JSON.stringify(exclusions), now());
+    q.insertBatch.run(batchId, title ?? plan, plan, mode, clickupTask ?? null, 'proposed', JSON.stringify(exclusions), now());
     steps.forEach((s, i) => q.insertStep.run(s.id, batchId, i, s.site.id, s.executor, s.type, s.payload, now()));
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-  auditEvent('admin', 'batch.proposed', batchId, { plan, steps: steps.length, excluded: exclusions.length });
-  log('info', 'batch.proposed', { batch_id: batchId, plan, steps: steps.length, excluded: exclusions.length });
+  auditEvent('admin', 'batch.proposed', batchId, { plan, rollout: mode, steps: steps.length, excluded: exclusions.length });
+  log('info', 'batch.proposed', { batch_id: batchId, plan, rollout: mode, steps: steps.length, excluded: exclusions.length });
   return { batch: batchId, exclusions, steps: steps.length };
 }
 
@@ -202,12 +143,14 @@ export function batchView(id) {
   const b = q.batch.get(id);
   if (!b) return null;
   const sites = Object.fromEntries(q.sites.all().map((s) => [s.id, s.siteurl]));
+  const rawSteps = q.steps.all(id);
   return {
     ...b,
+    canary_paused: isCanaryPaused(b, rawSteps),
     exclusions: JSON.parse(b.exclusions),
     approval: b.approval ? JSON.parse(b.approval) : null,
     manifest: manifestOf(signedPayloads(id)),
-    steps: q.steps.all(id).map((s) => ({
+    steps: rawSteps.map((s) => ({
       id: s.id,
       seq: s.seq,
       site: sites[s.site_id],
@@ -223,7 +166,7 @@ export function batchView(id) {
 
 export const listBatches = () => q.batches.all().map((b) => batchView(b.id));
 
-// ---------------------------------------------------------------- approval
+// ---------------------------------------------------------------- approval & canary
 
 /** `assertion`: {authenticator_data, client_data, signature} in base64, from navigator.credentials.get(). */
 export function approve(batchId, assertion) {
@@ -242,8 +185,22 @@ export function approve(batchId, assertion) {
   if (!signer) return { status: 403, error: 'la passkey no es de un aprobador registrado o no verificó al usuario' };
   const changed = q.approveBatch.run(JSON.stringify(approval), signer, now(), batchId);
   if (changed.changes !== 1) return { status: 409, error: 'la tanda ya fue aprobada o cambió de estado' };
-  auditEvent(signer, 'batch.approved', batchId, { plan: b.plan });
-  log('info', 'batch.approved', { batch_id: batchId, by: signer, plan: b.plan });
+  auditEvent(signer, 'batch.approved', batchId, { plan: b.plan, rollout: b.rollout });
+  log('info', 'batch.approved', { batch_id: batchId, by: signer, plan: b.plan, rollout: b.rollout });
+  advance(batchId);
+  return { status: 200 };
+}
+
+/** Releases the remaining assets of a canary batch after the first asset has completed without error. */
+export function expandCanary(batchId) {
+  const b = q.batch.get(batchId);
+  if (!b) return { status: 404, error: 'la tanda no existe' };
+  const steps = q.steps.all(batchId);
+  if (!isCanaryPaused(b, steps)) return { status: 409, error: 'la tanda no está esperando expansión de canary' };
+  q.expandBatch.run(batchId);
+  const canarySite = q.site.get(steps[0].site_id)?.siteurl ?? steps[0].site_id;
+  auditEvent('admin', 'batch.canary_expanded', batchId, { canary: canarySite });
+  log('info', 'batch.canary_expanded', { batch_id: batchId, canary: canarySite });
   advance(batchId);
   return { status: 200 };
 }
@@ -259,7 +216,7 @@ export function cancel(batchId) {
 
 // ---------------------------------------------------------------- execution
 
-/** Jobs the site takes on its heartbeat. Marked running: delivered once, the plugin never runs an id twice. */
+/** Jobs the asset takes on its heartbeat. Marked running: delivered once, the agent/plugin never runs an id twice. */
 export function takeJobs(siteId) {
   return q.releasedFor.all(siteId).map((s) => {
     q.setStep.run('running', null, now(), s.id);
@@ -282,6 +239,7 @@ export function advance(batchId) {
   if (steps.some((s) => s.status === 'failed')) return finish(batchId, 'failed');
   const next = steps.find((s) => s.status !== 'ok');
   if (!next) return finish(batchId, 'done');
+  if (isCanaryPaused(b, steps)) return; // canary wave finished: wait for explicit expansion
   if (next.status !== 'pending') return; // released or running: waiting
   const site = q.site.get(next.site_id);
   if (next.executor === 'site') {
@@ -311,10 +269,12 @@ function finish(batchId, status) {
   });
 }
 
-/** Asks the site to heartbeat now. Carries no data; if it fails the hourly heartbeat picks the job up. */
+/** Asks the asset to heartbeat now. Carries no data; if it fails the periodic heartbeat picks the job up. */
 function kick(site) {
-  fetch(siteUrl(site.siteurl, '?rest_route=/eon-monitor/v1/kick'), { method: 'POST', signal: AbortSignal.timeout(5000) })
-    .catch(() => {}); // the site keeps working after we hang up (ignore_user_abort)
+  const channels = parseChannels(site.channels);
+  const path = channels.includes('linux') ? 'kick' : '?rest_route=/eon-monitor/v1/kick';
+  fetch(siteUrl(site.siteurl, path), { method: 'POST', signal: AbortSignal.timeout(5000) })
+    .catch(() => {}); // the asset keeps working after we hang up
 }
 
 /** Fails what can't finish: site jobs without a result, released jobs the site never picked up, and panel jobs cut by a restart. */
@@ -345,12 +305,16 @@ async function status(url, opts = {}) {
  * Probes from outside, against the registered URL. Only 403 counts as blocked.
  * Asks for a file that doesn't exist: the bare directory gives 403 on any server with directory listing off.
  */
-// ponytail: assumes wp-content lives at <siteurl>/wp-content; sites with a custom WP_CONTENT_URL need a per-site path.
 export const probeUpgrade = (siteurl) => status(siteUrl(siteurl, 'wp-content/upgrade/eon-probe.zip'), { redirect: 'manual' });
 
 async function httpCheck(siteurl) {
   const [home, login] = await Promise.all([status(siteUrl(siteurl, '')), status(siteUrl(siteurl, 'wp-login.php'))]);
   return { ok: home === 200 && login === 200, home, login };
+}
+
+async function agentHealthCheck(siteurl) {
+  const code = await status(siteUrl(siteurl, 'health'));
+  return { ok: code === 200, status: code, ...(code === 200 ? {} : { error: `/health responde ${code ?? 'sin respuesta'}` }) };
 }
 
 async function cpanel(site, fn, params = {}) {
@@ -394,6 +358,8 @@ async function runPanelStep(step, site) {
     }
     case 'http_check':
       return httpCheck(site.siteurl);
+    case 'agent_health_check':
+      return agentHealthCheck(site.siteurl);
     case 'set_php':
       return setPhp(site, JSON.parse(step.payload).params.version);
     default:

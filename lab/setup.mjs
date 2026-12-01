@@ -75,8 +75,37 @@ for (const site of SITES) {
   console.log(`${svc}: ${installed ? 'ya instalado' : `instalado${site.cloneOf ? ` como clon de ${site.cloneOf}` : ''}`}`);
 }
 
+// A Linux host node running agent/linux-agent.mjs (same HMAC + WebAuthn protocol as the WordPress plugin).
+let registered = await panelJson('/api/sites');
+let linuxCfgExists = true;
+try {
+  docker(['exec', '-T', 'linux-a', 'test', '-f', '/state/linux-a/agent-config.json']);
+} catch {
+  linuxCfgExists = false;
+}
+if (!registered.some((s) => s.siteurl === 'http://linux-a:8090') || !linuxCfgExists) {
+  const linuxKey = JSON.parse(
+    panelCli('add', '--label', 'Lab Linux A (nodo alpine)', '--siteurl', 'http://linux-a:8090', '--env', 'production', '--hosting', 'docker-lab', '--channels', 'linux'),
+  );
+  const cfgJson = JSON.stringify({
+    panelUrl: 'http://panel:8080',
+    siteId: linuxKey.id,
+    secret: linuxKey.secret,
+    approverKeys: approvers,
+    agentUrl: 'http://linux-a:8090',
+    environment: 'production',
+  });
+  docker(['exec', '-T', 'linux-a', 'node', '-e',
+    `const fs=require('node:fs');fs.mkdirSync('/state/linux-a',{recursive:true});fs.writeFileSync('/state/linux-a/agent-config.json',Buffer.from('${Buffer.from(cfgJson).toString('base64')}','base64'))`]);
+} else {
+  docker(['exec', '-T', 'linux-a', 'node', '-e',
+    `const fs=require('node:fs'),p='/state/linux-a/agent-config.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.approverKeys=Buffer.from('${Buffer.from(approvers).toString('base64')}','base64').toString();fs.writeFileSync(p,JSON.stringify(c))`]);
+}
+docker(['exec', '-T', 'linux-a', 'node', '/app/linux-agent.mjs', '--heartbeat']);
+console.log(`linux-a: ${linuxCfgExists ? 'ya instalado' : 'instalado y conectado (adaptador linux)'}`);
+
 // A registered site with no plugin: it must stay "desconocido", never healthy.
-const registered = await panelJson('/api/sites');
+registered = await panelJson('/api/sites');
 if (!registered.some((s) => s.siteurl === 'http://wp-d')) {
   panelCli('add', '--label', 'Lab D (sin plugin)', '--siteurl', 'http://wp-d', '--hosting', 'externo', '--channels', '');
 }

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { KNOWN_CHANNELS, parseChannels } from './adapters.mjs';
 import { encryptSecret, isEncrypted } from './crypto.mjs';
 
 const file = process.env.PANEL_DB ?? 'data/panel.db';
@@ -20,7 +21,6 @@ db.exec(`
     channels      TEXT NOT NULL DEFAULT '',
     siblings      TEXT NOT NULL DEFAULT '',
     secret        TEXT NOT NULL,
-    -- ponytail: cPanel token stored in clear in the panel DB; encrypt at rest (or move to a secrets store) before production.
     cpanel_url    TEXT,
     cpanel_user   TEXT,
     cpanel_token  TEXT,
@@ -43,18 +43,20 @@ db.exec(`
     PRIMARY KEY (site_id, siteurl)
   );
   CREATE TABLE IF NOT EXISTS batches (
-    id            TEXT PRIMARY KEY,
-    title         TEXT NOT NULL,
-    plan          TEXT NOT NULL,
-    clickup_task  TEXT,
-    status        TEXT NOT NULL, -- proposed | running | done | failed | cancelled
-    exclusions    TEXT NOT NULL, -- JSON [{site, reason}]
-    approval      TEXT,          -- JSON WebAuthn assertion over the manifest (one passkey touch per batch)
-    approved_by   TEXT,
-    approved_at   TEXT,
-    finished_at   TEXT,
-    report_status TEXT,
-    created_at    TEXT NOT NULL
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL,
+    plan            TEXT NOT NULL,
+    rollout         TEXT NOT NULL DEFAULT 'auto', -- auto | canary
+    canary_expanded INTEGER NOT NULL DEFAULT 0,
+    clickup_task    TEXT,
+    status          TEXT NOT NULL, -- proposed | running | done | failed | cancelled
+    exclusions      TEXT NOT NULL, -- JSON [{site, reason}]
+    approval        TEXT,          -- JSON WebAuthn assertion over the manifest (one passkey touch per batch)
+    approved_by     TEXT,
+    approved_at     TEXT,
+    finished_at     TEXT,
+    report_status   TEXT,
+    created_at      TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS steps (
     id         TEXT PRIMARY KEY,
@@ -80,6 +82,11 @@ db.exec(`
   );
 `);
 
+// Schema migration for pre-0.4 databases without rollout/canary columns.
+const batchCols = new Set(db.prepare('PRAGMA table_info(batches)').all().map((c) => c.name));
+if (!batchCols.has('rollout')) db.exec(`ALTER TABLE batches ADD COLUMN rollout TEXT NOT NULL DEFAULT 'auto'`);
+if (!batchCols.has('canary_expanded')) db.exec(`ALTER TABLE batches ADD COLUMN canary_expanded INTEGER NOT NULL DEFAULT 0`);
+
 export const now = () => new Date().toISOString();
 
 const insertAudit = db.prepare('INSERT INTO audit (at, actor, action, subject, detail) VALUES (?, ?, ?, ?, ?)');
@@ -91,17 +98,36 @@ export function auditEvent(actor, action, subject, detail = {}) {
 
 const ENVIRONMENTS = ['production', 'staging', 'development', 'local'];
 
-/** Registers a site. The secret is returned once: it goes into the site's wp-config.php. */
+function validateHttpUrl(raw, fieldName) {
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`${fieldName} inválida`);
+  }
+  if (!/^https?:$/.test(u.protocol)) throw new Error(`${fieldName} tiene que ser http(s)`);
+  if (u.username || u.password) throw new Error(`${fieldName} no puede incluir credenciales en la URL`);
+  return u;
+}
+
+/** Registers an asset (WordPress site, Linux host, etc.). The secret is returned once. */
 export function createSite({ label, siteurl, environment = 'production', hosting = '', channels = 'wp', siblings = '', cpanel = null }) {
-  if (!label || !siteurl) throw new Error('faltan nombre o URL');
+  const cleanLabel = String(label ?? '').trim();
+  const cleanUrl = String(siteurl ?? '').trim();
+  if (!cleanLabel || !cleanUrl) throw new Error('faltan nombre o URL');
+  if (cleanLabel.length > 120) throw new Error('el nombre es demasiado largo');
   if (!ENVIRONMENTS.includes(environment)) throw new Error(`entorno inválido: ${environment}`);
-  if (!/^https?:$/.test(new URL(siteurl).protocol)) throw new Error('la URL tiene que ser http(s)');
-  if (cpanel) new URL(cpanel.url);
+  validateHttpUrl(cleanUrl, 'la URL');
+  const parsedChannels = parseChannels(channels);
+  for (const ch of parsedChannels) {
+    if (!KNOWN_CHANNELS.has(ch)) throw new Error(`canal desconocido: ${ch}`);
+  }
+  if (cpanel) validateHttpUrl(cpanel.url, 'la URL de cPanel');
   const site = { id: randomUUID(), secret: randomBytes(32).toString('hex') };
   db.prepare(
     `INSERT INTO sites (id, label, siteurl, environment, hosting, channels, siblings, secret, cpanel_url, cpanel_user, cpanel_token, cpanel_vhost, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(site.id, label, siteurl, environment, hosting, channels, siblings, site.secret,
+  ).run(site.id, cleanLabel, cleanUrl, environment, hosting, parsedChannels.join(','), siblings, site.secret,
     cpanel?.url ?? null, cpanel?.user ?? null, encryptSecret(cpanel?.token ?? null), cpanel?.vhost ?? null, now());
   return site;
 }

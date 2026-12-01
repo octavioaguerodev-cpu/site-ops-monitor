@@ -1,32 +1,42 @@
 # Site Ops Monitor
 
-A lab demo of an operations panel for a small WordPress fleet. Each site reports its **real** state to the panel; the panel proposes a batch of maintenance jobs; a developer approves the exact batch with a passkey; the site pulls the approved job on its next heartbeat and runs a **closed list** of operations. No shell, no arbitrary code, no agent holding production credentials.
+A multi-adapter operations control plane for heterogeneous infrastructure (WordPress sites, cPanel accounts, and Linux hosts/containers). Each asset reports its **real** state from the inside; the panel plans a batch of maintenance operations using an explicit capability contract; a developer approves the exact batch with a WebAuthn passkey; each edge agent pulls the approved job on its next heartbeat, re-verifies the passkey signature, and executes a **closed allowlist** of operations. No shell, no arbitrary code, no agent holding production credentials.
 
-> **Demo / lab only.** This is not production software. Do not expose the panel to the internet or point it at real sites without the hardening described in [Limitations & threat model](#limitations--threat-model).
+- **Live interactive demo (24/7 on Cloudflare Workers):** <https://site-ops-monitor.octavioaguero-dev.workers.dev> — password **`lab`** (reuses `panel/adapters.mjs` and `panel/views.mjs` at the edge; includes a 1-click ES256 lab passkey simulator and demo reset).
+- **Full execution lab (Docker Compose):** runs real WordPress containers, MariaDB, the PHP plugin, a Linux host agent container, and cPanel/ClickUp doubles (`npm run lab:test`).
+
+> **Demo / lab only.** This is not production software. Do not expose a real panel to the internet or point it at production assets without the hardening described in [Limitations & threat model](#limitations--threat-model).
 
 ## The problem
 
-Patching a handful of client WordPress sites by hand breaks down in predictable ways: outside scans report the wrong core version, the inventory lives in a task tracker without domains, access is scattered across cPanel sessions and SSH keys, several sites have auto-updates disabled on purpose, and staging clones share production's credentials. The dangerous moment of a core CVE is the update itself, so the order of operations matters more than the scan.
+Patching a fleet of WordPress sites and Linux nodes by hand breaks down in predictable ways: outside scans report the wrong versions, the inventory lives in a task tracker without domains, access is scattered across cPanel sessions and SSH keys, several assets have updates or modifications locked on purpose, and staging clones share production's credentials. Giving an autonomous agent root SSH or arbitrary WP-CLI turns a panel compromise into fleet-wide remote code execution.
 
-This project is the smallest useful version of the answer: one panel, one outbound-only plugin, an allowlisted job list, and a human approval that the site can verify cryptographically.
+This project separates the **control plane** (inventory, rule exclusions, human passkey approval, canary rollout gates, audit log) from the **execution plane** (small outbound-only adapters in PHP and Node that verify the human's WebAuthn assertion on the edge and only execute compiled, allowlisted jobs).
 
 ## What it does
 
-- **Inventory from the inside.** The plugin sends core/plugin/theme versions, PHP version and SAPI, filesystem method, auto-update flags, admins, and whether `/wp-content/upgrade/` is blocked.
-- **Health states that do not lie.** `reportando` (fresh heartbeat), `atrasado` (reported before, missed the window), `desconocido` (never reported). A site that cannot be read is never shown as healthy.
-- **Clone detection.** A staging copy with the same site id and secret gets `409`, is recorded as a clone, and never overwrites the real site or receives jobs.
-- **Rule-based exclusions.** `DISALLOW_FILE_MODS`, disabled auto-updates, non-`direct` filesystem, missing channel, or a core update that would cross branches keep a site out of a batch, with the reason shown.
-- **Human approval.** One passkey touch (fingerprint / PIN / Windows Hello) approves a batch. The assertion signs a manifest of the SHA-256 of every signed payload.
-- **Allowlisted jobs.** `backup_db`, `block_upgrade`, `core_update_minor`, `plugin_update`, `verify`, and `set_php` through a hosting adapter. The plugin executes each job id at most once.
-- **Stop on failure.** A failed step stops the batch; pending steps are cancelled. Cancelling from the UI stops every pending or released step; a job already running on a site cannot be recalled, but its late result does not change the cancelled batch.
-- **Verification and rollback where it exists.** Core checksums, admins and PHP files in uploads after an update; PHP changes roll back automatically if the site stops answering `200`. Core/plugin rollback is **not** implemented.
-- **Traceability.** Append-only audit table (who proposed/approved/cancelled/finished), JSON-line logs with batch ids, and Prometheus metrics at `/metrics` (counts only, no names or URLs).
+- **Multi-adapter inventory from the inside.**
+  - **WordPress adapter (`wp`):** core/plugin/theme versions, PHP version and SAPI, filesystem method, auto-update flags, admins, and whether `/wp-content/upgrade/` is blocked.
+  - **Linux host adapter (`linux`):** distro, kernel, architecture, Node runtime, pending security package updates, active services, `/tmp` hygiene, and maintenance/read-only locks.
+  - **cPanel hosting adapter (`cpanel`):** per-vhost PHP version changes with external HTTP verification and automatic rollback.
+- **Health states that do not lie.** `reportando` (fresh heartbeat), `atrasado` (reported before, missed the window), `desconocido` (never reported). An asset that cannot be read is never shown as healthy.
+- **Clone detection.** A staging copy with the same asset id and secret gets `409`, is recorded as a clone, and never overwrites the real asset or receives jobs.
+- **Rule-based exclusions.** `DISALLOW_FILE_MODS`, disabled auto-updates, non-`direct` filesystem, `MAINTENANCE_LOCK`, read-only root, missing channel/capability, or a core update that would cross branches keep an asset out of a batch, with the exact reason shown.
+- **Human approval.** One passkey touch (fingerprint / PIN / Windows Hello) approves a batch. The assertion signs a manifest of the SHA-256 of every signed payload. Both the PHP plugin and the Linux Node agent verify the ES256 signature and `UV=1` bit on the edge.
+- **Allowlisted jobs.**
+  - WordPress (`plugin/site-ops-monitor`): `backup_db`, `block_upgrade`, `core_update_minor`, `plugin_update`, `verify`.
+  - cPanel (`panel/jobs.mjs`): `set_php` + `http_check`.
+  - Linux (`agent/linux-agent.mjs`): `linux_clean_tmp`, `linux_security_patch`, `linux_service_reload`, `linux_verify`.
+  - Cross-adapter (`health-audit`): runs `verify` + `http_check` on WordPress assets and `linux_verify` + `agent_health_check` on Linux nodes in a single passkey-approved batch.
+- **Canary rollout with pause and auto-abort.** A batch in `canary` mode runs only on the first eligible asset, verifies health, and pauses (`Canary OK · en pausa`) until the operator clicks **Expandir al resto**. If the canary fails, the rest of the fleet is cancelled automatically.
+- **Verification and rollback where it exists.** Core checksums, admins, uploads, Linux services and HTTP checks after every operation; PHP changes roll back automatically if the site stops answering `200`. Core/plugin rollback is **not** implemented.
+- **Traceability.** Append-only audit table (propose, approve, canary expand, cancel, finish), JSON-line logs with batch ids, and Prometheus metrics at `/metrics` (counts by state and adapter, no names or URLs).
 - **Hosting credentials encrypted at rest.** cPanel tokens are stored with AES-256-GCM and a key derived from `PANEL_SECRET_KEY`; legacy plaintext rows are migrated on startup.
 - **One ClickUp comment per finished batch**, never per step.
 
 ## Screenshots
 
-| Inventory | Batches |
+| Inventory (WordPress + Linux) | Batches & Canary Rollout |
 | --- | --- |
 | ![Inventario](docs/screenshots/02-sites.png) | ![Tandas](docs/screenshots/03-batches.png) |
 
@@ -38,71 +48,74 @@ This project is the smallest useful version of the answer: one panel, one outbou
 
 ```mermaid
 flowchart LR
-  site[WordPress + site-ops-monitor] -->|HMAC heartbeat| panel[Panel: Node + SQLite]
-  panel -->|jobs on heartbeat| site
-  panel -->|cPanel UAPI| host[Hosting adapter]
-  dev[Developer] -->|passkey approval| panel
+  wp[WordPress + site-ops-monitor PHP] -->|HMAC heartbeat| panel[Control Plane: Node + SQLite]
+  linux[Linux Node + linux-agent.mjs] -->|HMAC heartbeat| panel
+  panel -->|signed jobs on heartbeat| wp
+  panel -->|signed jobs on heartbeat| linux
+  panel -->|cPanel UAPI + rollback| host[cPanel adapter]
+  dev[Operator] -->|WebAuthn passkey approval| panel
   panel -->|one comment| clickup[ClickUp]
-  site -->|signed result| panel
+  wp -->|signed result| panel
+  linux -->|signed result| panel
 ```
 
-The panel never opens a port on the client host: the site calls out. The plugin is not a shell: it maps a signed job type to one PHP function. What does not live in WordPress (PHP version, vhost) is handled by a hosting adapter, not the plugin.
+The panel never opens an inbound command shell on client hosts: assets call out. Neither the WordPress plugin nor the Linux agent is a shell: each maps a signed job type to a closed function and records the job id before running.
 
-Happy path and failure path:
+Happy path (with optional canary pause) and failure path:
 
 ```mermaid
 sequenceDiagram
-  participant D as Developer
+  participant D as Operator
   participant P as Panel
-  participant S as Site
-  D->>P: propose batch
-  P->>P: plan steps, apply exclusions
-  D->>P: approve (passkey assertion)
+  participant A1 as Asset 1 (Canary)
+  participant A2 as Asset 2 (Fleet)
+  D->>P: propose batch (auto or canary)
+  P->>P: plan steps via adapters.mjs, apply exclusions
+  D->>P: approve once (WebAuthn passkey assertion)
   P->>P: verify assertion, status = running
-  P->>S: kick (no data)
-  S->>P: heartbeat (HMAC)
-  P-->>S: signed jobs
-  S->>S: run allowlisted job
-  S->>P: signed result
-  P->>P: advance, stop on failure
-  P->>D: UI status + one ClickUp comment
+  P->>A1: kick (no data)
+  A1->>P: heartbeat (HMAC)
+  P-->>A1: signed jobs
+  A1->>A1: verify passkey manifest + run allowlisted job
+  A1->>P: signed result (ok)
+  opt rollout = canary
+    P->>D: pause at canary gate (Canary OK)
+    D->>P: expand canary
+  end
+  P->>A2: kick + release wave 2
 ```
 
 ```mermaid
 sequenceDiagram
   participant P as Panel
-  participant S as Site
-  S->>P: result ok=false
-  P->>P: batch = failed, cancel pending/released
+  participant A as Asset
+  A->>P: result ok=false
+  P->>P: batch = failed, cancel all pending/released steps
   P->>P: audit + log + ClickUp comment
-  Note over P,S: a released step with no pickup fails after 90 min
+  Note over P,A: a released step with no pickup fails after 90 min
 ```
 
 Batch and step transitions:
 
 | Object | Valid transitions |
 | --- | --- |
-| Batch | `proposed → running → done` / `failed`; `proposed` or `running → cancelled` |
-| Site step | `pending → released → running → ok` / `failed`; `pending`/`released → cancelled`; `running → failed` on timeout |
+| Batch | `proposed → running → (canary_paused → running) → done` / `failed`; `proposed` or `running → cancelled` |
+| Asset step | `pending → released → running → ok` / `failed`; `pending`/`released → cancelled`; `running → failed` on timeout |
 | Panel step | `pending → running → ok` / `failed`; `pending → cancelled` |
 
-The agent can monitor and propose; it cannot approve, execute, or add a job type. Approval is a passkey touch by a person, and the plugin re-verifies the signed manifest before running.
-
-See [`docs/demo.md`](docs/demo.md) for a scripted end-to-end demo and [`docs/adr/`](docs/adr/) for the decisions behind this design.
+See [`docs/demo.md`](docs/demo.md) for a scripted end-to-end demo and [`docs/adr/`](docs/adr/) for the architecture decision records (0001–0006).
 
 ## Security model
 
 | Boundary | Control |
 | --- | --- |
-| Site → panel | Per-site secret, HMAC-SHA256 over `<timestamp>.<body>`, ±5 min skew, constant-time compare. |
-| Panel access | Single admin password, signed `HttpOnly; SameSite=Strict` session cookie, `Origin` check on POST (opaque origins rejected), login rate limit, `nosniff`/`DENY`/`same-origin` headers. |
-| Batch approval | WebAuthn ES256 assertion over `sha256(manifest)`; manifest lists the SHA-256 of each signed payload; user verification required; one passkey touch per batch; 24 h payload expiry. |
-| Job execution | Closed allowlist; payload bound to site id, home URL, type, params and expiry; plugin records the id before running it, so a replay fails. |
-| Clones | Same id/secret from another URL gets `409`; never receives jobs. |
-| Exclusions | Flags and missing channels remove a site before the batch is created. |
+| Asset → panel | Per-asset secret, HMAC-SHA256 over `<timestamp>.<body>`, ±5 min skew, constant-time compare. |
+| Panel access | Single admin password, signed `HttpOnly; SameSite=Strict` session cookie, `Origin` check on POST (opaque origins rejected), login/batch rate limits, `CSP`, `nosniff`, `DENY`, `same-origin` headers. |
+| Batch approval | WebAuthn ES256 assertion over `sha256(manifest)`; manifest lists the SHA-256 of each signed payload; user verification (`UV=1`) required; one passkey touch per batch; 24 h payload expiry. |
+| Job execution | Closed allowlist per adapter; payload bound to asset id, home URL, type, params and expiry; strict regex validation on plugin paths, PHP versions and service names; agent records the id before running it, so a replay fails. |
+| Clones | Same id/secret from another URL gets `409`; never overwrites the real asset or receives jobs. |
+| Exclusions | Flags (`DISALLOW_FILE_MODS`, `MAINTENANCE_LOCK`, etc.) and missing channels remove an asset before the batch is created. |
 | Hosting credentials | cPanel token encrypted at rest with AES-256-GCM; the key comes from `PANEL_SECRET_KEY` and never leaves the panel. |
-
-The panel **cannot** execute shell commands, arbitrary WP-CLI, or new job types invented by an agent. It can only enqueue the jobs compiled into the plugin.
 
 ## Requirements
 
@@ -110,94 +123,76 @@ The panel **cannot** execute shell commands, arbitrary WP-CLI, or new job types 
 - Docker Engine / Docker Desktop with **Compose v2**.
 - Network access on the first run (images, WordPress download, `wp-cli.phar`).
 - ~2 GB of disk. Ports `8080` and `9000` are published on `127.0.0.1` only.
-- First run takes roughly 3–6 minutes; later runs are faster.
 
 ## Quick start
 
 ```sh
 git clone https://github.com/octavioaguerodev-cpu/site-ops-monitor.git
 cd site-ops-monitor
-npm run test:unit   # crypto unit tests, no Docker
-npm run lab:test    # reset the lab, install the sites, run all assertions
+npm run test:unit   # 9 unit tests (crypto, auth, rate limit, adapters, linux agent), no Docker
+npm run lab:test    # reset the Docker lab, install assets, run all 13 E2E sections
 ```
 
 Or step by step:
 
 ```sh
-npm run lab:up      # containers, three WordPress sites connected, plus a fourth site without the plugin
-npm run lab:check   # run the end-to-end assertions against the running lab
+npm run lab:up      # containers: three WordPress sites, one Linux host agent, one unknown site
+npm run lab:check   # run the 13 end-to-end assertions against the running lab
 npm run lab:down    # stop the lab (keeps volumes)
 npm run lab:reset   # remove lab volumes and rebuild
 ```
 
-- Panel: <http://localhost:8080> — password **`lab`** (set in `lab/docker-compose.yml`), metrics at `/metrics`.
+- Local Panel: <http://localhost:8080> — password **`lab`** (set in `lab/docker-compose.yml`), metrics at `/metrics`.
+- Live Cloud Demo: <https://site-ops-monitor.octavioaguero-dev.workers.dev> — password **`lab`**.
 - Fakes (cPanel + ClickUp): <http://localhost:9000>.
 - `lab:test` runs `lab:reset` and then `lab:check`; the check expects a freshly created lab.
 - The lab sets `PANEL_SECRET_KEY=lab-secret-key`; outside the lab, set your own long random value.
-- Reset removes only the compose volumes; it does not touch host data.
-
-The panel reads its configuration from environment variables. Copy [`.env.example`](.env.example) to `.env` when running it outside Docker, set at least `PANEL_PASSWORD`, and start it with `node --env-file=.env panel/server.mjs` (Node 22 also needs `--experimental-sqlite`).
-
-If you publish a ZIP, build it from git so ignored files never travel:
-
-```sh
-git archive --format=zip -o site-ops-monitor.zip HEAD
-```
 
 ## What the lab contains
 
-| Service | Purpose |
-| --- | --- |
-| `wp-a` | WordPress 6.9.4, PHP 8.3, old Akismet 5.6: has a same-branch core update and a plugin update. |
-| `wp-b` | WordPress 6.8.3, PHP 8.1, `DISALLOW_FILE_MODS` + `AUTOMATIC_UPDATER_DISABLED`, cPanel channel against the fake. |
-| `wp-c` | Staging clone of `wp-a`: same site id/secret, different URL. |
-| `wp-d` | Registered site with no plugin: stays `desconocido`. |
-| `panel` | Node 24, SQLite volume, healthcheck on `/health`. |
-| `fakes` | cPanel `LangPHP` double and ClickUp comment double. |
-
-## Demo scenarios
-
-1. **Normal inventory** — `wp-a` and `wp-b` report; `wp-c` is recorded as a clone; `wp-d` stays `desconocido`.
-2. **Clone detected** — `wp-c` reports and is recorded as a clone, without touching `wp-a`.
-3. **Excluded site** — `wp-b` is left out of a core batch with `DISALLOW_FILE_MODS activo`.
-4. **Approved update** — a core minor batch is proposed, approved with a passkey, executed and verified.
-5. **Unauthorized request** — bad signature, stale timestamp, foreign passkey, replay and wrong target URL are rejected.
-6. **PHP failure** — `ea-php99` breaks the fake site, the panel rolls back to `ea-php81` and checks recovery.
+| Service | Adapter | Purpose |
+| --- | --- | --- |
+| `wp-a` | `wp` | WordPress 6.9.4, PHP 8.3, old Akismet 5.6: has a same-branch core update and a plugin update. |
+| `wp-b` | `wp,cpanel` | WordPress 6.8.3, PHP 8.1, `DISALLOW_FILE_MODS` + `AUTOMATIC_UPDATER_DISABLED`, cPanel channel against the fake. |
+| `wp-c` | `wp` | Staging clone of `wp-a`: same site id/secret, different URL (`409`). |
+| `linux-a` | `linux` | Alpine Linux node running `agent/linux-agent.mjs`: 2 pending security patches (`openssl`, `curl`), 3 `/tmp` files, `nginx`/`sshd` services. |
+| `wp-d` | `—` | Registered asset with no agent: stays `desconocido`. |
+| `panel` | control plane | Node 24, SQLite volume, healthcheck on `/health`, Prometheus metrics on `/metrics`. |
+| `fakes` | doubles | cPanel `LangPHP` double and ClickUp comment double. |
 
 ## Test suite
 
-`npm run lab:check` asserts the following (a failure throws and exits non-zero):
+`npm run test:unit` runs 9 fast unit tests (AES-256-GCM encryption, session auth, fixed-window rate limiter, adapter planning & input validation, Linux agent WebAuthn ES256 verification and replay protection).
+
+`npm run lab:check` asserts 13 end-to-end sections against the Docker Compose lab:
 
 | Area | Case | Expected |
 | --- | --- | --- |
-| Panel auth | `GET /api/sites` without session | `401` |
-| Panel auth | `GET /` without session | `303` to `/login` |
-| Observability | `GET /metrics` without session | `200`, counts only |
+| Panel auth & CSP | `GET /api/sites` and `GET /` without session | `401` / `303` to `/login`, CSP header set |
+| Multi-adapter inventory | `wp-a`, `wp-b`, `linux-a` report; `wp-d` silent | 3 `reportando` (`wordpress` + `linux`), 1 `desconocido` |
+| Observability | `GET /metrics` without session | `200`, counts by state and adapter |
 | Secrets | cPanel token in SQLite | `enc:v1:` prefix, no plaintext |
-| Identity | Invalid HMAC | `401` |
-| Freshness | Timestamp outside the 5-minute window | `401` |
+| Identity & freshness | Invalid HMAC or stale timestamp | `401` |
 | Origin | Cross-site or opaque (`Origin: null`) form POST | `403` |
-| Clones | Clone reports its URL | `409`, registered, real site unchanged |
-| Eligibility | `DISALLOW_FILE_MODS` active | Site excluded with reason |
-| Approval | Foreign passkey / no user verification | `403`, batch stays `proposed` |
-| Jobs | Replay of an executed job | Rejected |
-| Jobs | Payload altered after approval | Rejected |
-| Target | Job aimed at the clone URL | Rejected |
-| Cancellation | Batch cancelled from the UI | Batch and pending steps `cancelled` |
-| Core/plugin | Approved update | Version matches the target and verification passes |
-| PHP | Broken PHP change | Rolled back to the previous version, site answers `200` |
-
-The suite prints a per-section log and a final `OK — N secciones en Xs`. It does not exercise the 90-minute released-step timeout, a real cPanel account, or the real ClickUp API; those are covered by code and fakes only.
+| Clones | `wp-c` reports its URL with `wp-a`'s key | `409`, registered as clone, real site unchanged |
+| Eligibility | `DISALLOW_FILE_MODS`, `MAINTENANCE_LOCK`, missing channel | Excluded with deterministic reason |
+| Approval | Foreign passkey / no user verification (`UV=0`) | `403`, batch stays `proposed` |
+| WordPress edge checks | Replay, altered payload, or job aimed at `wp-c` | Rejected by the PHP plugin |
+| Core & plugin updates | Approved `core-minor` and `plugin:akismet` on `wp-a` | Updated, `/upgrade/` returns `403`, checksums clean |
+| PHP rollback | `php:ea-php99` breaks `wp-b` healthcheck | Rolled back to `ea-php81`, site answers `200` |
+| Linux host patching | Approved `linux-patch` on `linux-a` + replay/tamper checks | `/tmp` cleaned, `openssl` & `curl` patched, replay rejected |
+| Canary rollout | Cross-adapter `health-audit` (`wp-a` + `linux-a`) in `canary` mode | Runs `wp-a`, pauses at `canary_paused`, expands to `linux-a`, finishes `done` |
 
 ## API
 
 | Method | Path | Auth |
 | --- | --- | --- |
-| `POST` | `/api/heartbeat` | Site HMAC |
-| `POST` | `/api/jobs/result` | Site HMAC |
+| `POST` | `/api/heartbeat` | Asset HMAC |
+| `POST` | `/api/jobs/result` | Asset HMAC |
 | `GET` | `/api/sites` | Panel session |
 | `GET` | `/api/batches`, `/api/batches/:id` | Panel session |
 | `POST` | `/api/batches/:id/approve` | Panel session + passkey assertion |
+| `POST` | `/api/batches/:id/expand` | Panel session (releases wave 2 of a paused canary batch) |
 | `GET` | `/health`, `/metrics` | Public |
 | `GET` | `/` , `/batches` , `/approvers` , `/audit` | Panel session |
 | `POST` | `/login`, `/logout` | Public (login rate-limited) |
@@ -205,10 +200,12 @@ The suite prints a per-section log and a final `OK — N secciones en Xs`. It do
 ## Project layout
 
 ```
-panel/     Node HTTP panel, SQLite store, job/batch engine, views, auth
-plugin/    WordPress plugin: heartbeat + closed job list
+panel/     Control plane: HTTP server, SQLite store, adapter contract, batch/canary engine, views, auth, crypto
+plugin/    WordPress adapter (PHP plugin): outbound heartbeat + WebAuthn verification + closed job list
+agent/     Linux host adapter (Node agent): outbound heartbeat + WebAuthn verification + closed job list
+cloud/     Cloudflare Workers live demo adapter (reuses panel/adapters.mjs and panel/views.mjs)
 lab/       Docker Compose lab, setup/check scripts, cPanel/ClickUp fakes
-docs/      ADRs and demo script
+docs/      ADRs (0001–0006), screenshots and demo script
 ```
 
 ## Limitations & threat model
@@ -218,13 +215,7 @@ docs/      ADRs and demo script
 - **Key management.** cPanel tokens are encrypted at rest, but the key lives in the panel environment. Rotating `PANEL_SECRET_KEY` makes old tokens unreadable; re-enter them or move the key to a secrets manager before production.
 - **In-memory rate limits.** Correct for one process; a multi-instance deployment needs a shared store.
 - **No core/plugin rollback.** The batch stops and the database backup remains; restoring is manual.
-- **Panel compromise.** A compromised panel could show one batch and ask the passkey to sign another. The plugin verifies the signed manifest, but the human trusts the UI.
-- **Not exercised end to end:** released-step timeout, real cPanel UAPI, real ClickUp API, browser passkey flow (the lab uses a key file with the same assertion format).
-- **Verification is a snapshot.** Checksums/admins/uploads are checked at that moment, not continuously.
-
-## Roadmap
-
-The full portfolio roadmap lives in [`site-ops-monitor-portfolio-roadmap.md`](site-ops-monitor-portfolio-roadmap.md). The next meaningful items are: real cPanel validation, deployment canary groups, tracing, and a recorded demo video.
+- **Panel compromise.** A compromised panel could show one batch and ask the passkey to sign another. The edge agents verify the signed manifest, but the human trusts the UI.
 
 ## License
 

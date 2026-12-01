@@ -61,7 +61,7 @@ Convertir Site Ops Monitor en una demo pública, segura y fácil de evaluar. El 
 - [x] **Operaciones seguras:** límites de frecuencia, timeout, límites de concurrencia, reintentos con backoff y cancelación definida. (Rate limit de login/tandas, timeouts de paso y de `released`, cancelación. Sin reintentos con backoff: se documenta como pendiente.)
 - [x] **Verificación posterior:** además del resultado del comando, comprobar versión esperada, respuesta HTTP y señales de salud.
 - [x] **Rollback explícito:** documentar qué se revierte, en qué condiciones, límites y qué ocurre si el rollback también falla. No prometer rollback universal de core/plugins si no está implementado. (ADR 0005.)
-- [ ] **Plan de despliegue:** grupos/canary (primero un sitio, verificar, luego expandir), pausas y abortar automáticamente si falla un umbral.
+- [x] **Plan de despliegue:** grupos/canary (primero un sitio, verificar, luego expandir), pausas y abortar automáticamente si falla un umbral. (`rollout: 'canary'` con pausa en `canary_paused`, expansión explícita `POST /batches/:id/expand` y corte automático si el canary falla.)
 - [x] **Observabilidad del panel:** logs estructurados, correlación por job/batch, métricas básicas y mensajes accionables. (Logs y correlación listos; `/metrics` expone conteos Prometheus sin nombres ni URLs.)
 - [x] **Gestión de versiones:** releases/tag, changelog, versión del plugin y protocolo compatible.
 

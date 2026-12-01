@@ -15,7 +15,7 @@ jobs:
           node-version: 24
       - name: Syntax check
         run: |
-          for f in panel/*.mjs lab/*.mjs; do node --check "$f"; done
+          for f in panel/*.mjs lab/*.mjs agent/*.mjs cloud/*.mjs; do node --check "$f"; done
       - name: Unit tests
         run: npm run test:unit
       - name: Secret scan
