@@ -115,6 +115,8 @@ The panel **cannot** execute shell commands, arbitrary WP-CLI, or new job types 
 ## Quick start
 
 ```sh
+git clone https://github.com/octavioaguerodev-cpu/site-ops-monitor.git
+cd site-ops-monitor
 npm run test:unit   # crypto unit tests, no Docker
 npm run lab:test    # reset the lab, install the sites, run all assertions
 ```

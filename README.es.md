@@ -64,6 +64,8 @@ El panel no puede ejecutar shell, WP-CLI arbitrario ni tipos de job que no esté
 ## Arranque
 
 ```sh
+git clone https://github.com/octavioaguerodev-cpu/site-ops-monitor.git
+cd site-ops-monitor
 npm run test:unit   # tests de cifrado, sin Docker
 npm run lab:test    # resetea el lab, instala los sitios y corre todas las aserciones
 ```
