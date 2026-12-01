@@ -3,7 +3,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const TTL_S = 8 * 3600;
-const NAME = 'eon_session';
+const NAME = 'siteops_session';
 
 const sign = (value, password) =>
   createHmac('sha256', process.env.PANEL_SESSION_SECRET || password).update(`v1:${value}`).digest('base64url');

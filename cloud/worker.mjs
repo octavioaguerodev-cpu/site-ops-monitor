@@ -145,7 +145,7 @@ async function checkSession(token, password) {
 function sessionFrom(req) {
   for (const part of String(req.headers.get('cookie') ?? '').split(';')) {
     const [k, ...rest] = part.trim().split('=');
-    if (k === 'eon_session') return rest.join('=');
+    if (k === 'siteops_session') return rest.join('=');
   }
   return '';
 }
@@ -308,18 +308,18 @@ function metricsText() {
     byAdapter[s.adapter] = (byAdapter[s.adapter] ?? 0) + 1;
   }
   return [
-    '# HELP eon_up 1 when the panel process is serving.',
-    '# TYPE eon_up gauge',
-    'eon_up 1',
-    '# HELP eon_sites Registered sites by heartbeat state.',
-    '# TYPE eon_sites gauge',
-    ...Object.entries(states).map(([k, v]) => `eon_sites{state="${k}"} ${v}`),
-    '# HELP eon_assets_by_adapter Registered assets by primary adapter.',
-    '# TYPE eon_assets_by_adapter gauge',
-    ...Object.entries(byAdapter).map(([k, v]) => `eon_assets_by_adapter{adapter="${k}"} ${v}`),
-    '# HELP eon_audit_events Append-only audit rows.',
-    '# TYPE eon_audit_events counter',
-    `eon_audit_events ${state.audit.length}`,
+    '# HELP siteops_up 1 when the panel process is serving.',
+    '# TYPE siteops_up gauge',
+    'siteops_up 1',
+    '# HELP siteops_sites Registered sites by heartbeat state.',
+    '# TYPE siteops_sites gauge',
+    ...Object.entries(states).map(([k, v]) => `siteops_sites{state="${k}"} ${v}`),
+    '# HELP siteops_assets_by_adapter Registered assets by primary adapter.',
+    '# TYPE siteops_assets_by_adapter gauge',
+    ...Object.entries(byAdapter).map(([k, v]) => `siteops_assets_by_adapter{adapter="${k}"} ${v}`),
+    '# HELP siteops_audit_events Append-only audit rows.',
+    '# TYPE siteops_audit_events counter',
+    `siteops_audit_events ${state.audit.length}`,
     '',
   ].join('\n');
 }
@@ -412,10 +412,10 @@ export default {
       const next = f.get('next') ?? '';
       const safe = next.startsWith('/') && !next.startsWith('//') ? next : '/';
       const token = await makeSession(PASSWORD);
-      return redirect(safe, { 'set-cookie': `eon_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure` });
+      return redirect(safe, { 'set-cookie': `siteops_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure` });
     }
     if (req.method === 'POST' && pathname === '/logout') {
-      return redirect('/login', { 'set-cookie': 'eon_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure' });
+      return redirect('/login', { 'set-cookie': 'siteops_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure' });
     }
     if (req.method === 'POST' && pathname === '/demo/reset') {
       state = initialState();

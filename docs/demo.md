@@ -73,7 +73,7 @@ Click **Aprobar con passkey** (or **Simular passkey del lab (ES256)** in the Clo
 ## 7. Audit, metrics and encrypted credentials at rest (30 s)
 
 - Open `/audit`: proposal, approval, canary expansion, cancellation and finish events, with actor and batch id. No payloads or secrets.
-- Open `/metrics`: `eon_sites{state="reportando"}`, `eon_assets_by_adapter{adapter="wordpress"|"linux"}`, `eon_batches`/`eon_steps` by status, audit count and uptime.
+- Open `/metrics`: `siteops_sites{state="reportando"}`, `siteops_assets_by_adapter{adapter="wordpress"|"linux"}`, `siteops_batches`/`siteops_steps` by status, audit count and uptime.
 - The cPanel token is stored encrypted (`enc:v1:`) in SQLite with AES-256-GCM.
 
 ## Cleanup

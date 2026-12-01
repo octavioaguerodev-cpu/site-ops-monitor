@@ -14,7 +14,7 @@ const RELEASED_TIMEOUT_MS = 90 * 60_000;
 
 /**
  * Approver passkeys: comma-separated "Name:<SPKI base64 of the P-256 public key>", as /approvers prints them.
- * The same line goes in each asset's EON_MONITOR_APPROVER_KEYS.
+ * The same line goes in each asset's SITE_OPS_MONITOR_APPROVER_KEYS.
  */
 export const approverKeys = () =>
   (process.env.APPROVER_KEYS ?? '').split(',').map((k) => k.trim()).filter(Boolean).map((entry) => {
@@ -272,7 +272,7 @@ function finish(batchId, status) {
 /** Asks the asset to heartbeat now. Carries no data; if it fails the periodic heartbeat picks the job up. */
 function kick(site) {
   const channels = parseChannels(site.channels);
-  const path = channels.includes('linux') ? 'kick' : '?rest_route=/eon-monitor/v1/kick';
+  const path = channels.includes('linux') ? 'kick' : '?rest_route=/site-ops-monitor/v1/kick';
   fetch(siteUrl(site.siteurl, path), { method: 'POST', signal: AbortSignal.timeout(5000) })
     .catch(() => {}); // the asset keeps working after we hang up
 }
@@ -305,7 +305,7 @@ async function status(url, opts = {}) {
  * Probes from outside, against the registered URL. Only 403 counts as blocked.
  * Asks for a file that doesn't exist: the bare directory gives 403 on any server with directory listing off.
  */
-export const probeUpgrade = (siteurl) => status(siteUrl(siteurl, 'wp-content/upgrade/eon-probe.zip'), { redirect: 'manual' });
+export const probeUpgrade = (siteurl) => status(siteUrl(siteurl, 'wp-content/upgrade/siteops-probe.zip'), { redirect: 'manual' });
 
 async function httpCheck(siteurl) {
   const [home, login] = await Promise.all([status(siteUrl(siteurl, '')), status(siteUrl(siteurl, 'wp-login.php'))]);

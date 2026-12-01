@@ -9,7 +9,7 @@ function key() {
   if (cached) return cached;
   const secret = process.env.PANEL_SECRET_KEY || process.env.PANEL_SESSION_SECRET || process.env.PANEL_PASSWORD;
   if (!secret) throw new Error('PANEL_SECRET_KEY (o PANEL_PASSWORD) es obligatoria para cifrar credenciales');
-  cached = createHash('sha256').update(`eon-panel-secrets:${secret}`).digest();
+  cached = createHash('sha256').update(`site-ops-panel-secrets:${secret}`).digest();
   return cached;
 }
 

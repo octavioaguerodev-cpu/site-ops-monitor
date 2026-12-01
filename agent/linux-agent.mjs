@@ -1,6 +1,6 @@
 // Outbound-only Linux host agent. Same security contract as the WordPress plugin:
-// - Signs heartbeats and results with its per-asset HMAC secret (X-EON-Site / X-EON-Timestamp / X-EON-Signature).
-// - Verifies the approver's WebAuthn passkey assertion (ES256, UV=1) against EON_MONITOR_APPROVER_KEYS on the edge.
+// - Signs heartbeats and results with its per-asset HMAC secret (X-SiteOps-Site / X-SiteOps-Timestamp / X-SiteOps-Signature).
+// - Verifies the approver's WebAuthn passkey assertion (ES256, UV=1) against SITE_OPS_MONITOR_APPROVER_KEYS on the edge.
 // - Checks payload binding (site_id, home URL, expiry, closed allowlist) and records each job id before running.
 // - Never evaluates shell commands or arbitrary parameters from the panel.
 import http from 'node:http';
@@ -35,7 +35,7 @@ function readDistro() {
 }
 
 export function loadConfig(env = process.env) {
-  const stateDir = env.EON_AGENT_STATE_DIR ?? '/state/linux-a';
+  const stateDir = env.SITE_OPS_AGENT_STATE_DIR ?? '/state/linux-a';
   let fileCfg = {};
   const cfgPath = join(stateDir, 'agent-config.json');
   if (existsSync(cfgPath)) {
@@ -45,15 +45,15 @@ export function loadConfig(env = process.env) {
   }
   return {
     stateDir,
-    panelUrl: fileCfg.panelUrl ?? env.EON_MONITOR_URL ?? 'http://panel:8080',
-    siteId: fileCfg.siteId ?? env.EON_MONITOR_SITE_ID ?? '',
-    secret: fileCfg.secret ?? env.EON_MONITOR_SECRET ?? '',
-    approverKeys: fileCfg.approverKeys ?? env.EON_MONITOR_APPROVER_KEYS ?? '',
-    agentUrl: fileCfg.agentUrl ?? env.EON_AGENT_URL ?? 'http://linux-a:8090',
-    environment: fileCfg.environment ?? env.EON_AGENT_ENV ?? 'production',
-    port: Number(fileCfg.port ?? env.EON_AGENT_PORT ?? 8090),
-    maintenanceLock: (fileCfg.maintenanceLock ?? env.EON_AGENT_MAINTENANCE_LOCK) === '1',
-    readOnlyRoot: (fileCfg.readOnlyRoot ?? env.EON_AGENT_READ_ONLY_ROOT) === '1',
+    panelUrl: fileCfg.panelUrl ?? env.SITE_OPS_MONITOR_URL ?? 'http://panel:8080',
+    siteId: fileCfg.siteId ?? env.SITE_OPS_MONITOR_SITE_ID ?? '',
+    secret: fileCfg.secret ?? env.SITE_OPS_MONITOR_SECRET ?? '',
+    approverKeys: fileCfg.approverKeys ?? env.SITE_OPS_MONITOR_APPROVER_KEYS ?? '',
+    agentUrl: fileCfg.agentUrl ?? env.SITE_OPS_AGENT_URL ?? 'http://linux-a:8090',
+    environment: fileCfg.environment ?? env.SITE_OPS_AGENT_ENV ?? 'production',
+    port: Number(fileCfg.port ?? env.SITE_OPS_AGENT_PORT ?? 8090),
+    maintenanceLock: (fileCfg.maintenanceLock ?? env.SITE_OPS_AGENT_MAINTENANCE_LOCK) === '1',
+    readOnlyRoot: (fileCfg.readOnlyRoot ?? env.SITE_OPS_AGENT_READ_ONLY_ROOT) === '1',
   };
 }
 
@@ -273,9 +273,9 @@ async function signedPost(cfg, path, payload) {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-eon-site': cfg.siteId,
-      'x-eon-timestamp': ts,
-      'x-eon-signature': sig,
+      'x-siteops-site': cfg.siteId,
+      'x-siteops-timestamp': ts,
+      'x-siteops-signature': sig,
     },
     body,
     signal: AbortSignal.timeout(30_000),

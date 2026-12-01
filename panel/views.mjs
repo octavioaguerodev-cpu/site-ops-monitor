@@ -252,17 +252,17 @@ export function siteCreatedPage(s) {
   const php = (k, v) => `define( '${k}', '${String(v).replace(/'/g, "\\'")}' );`;
   const config = isLinux
     ? [
-        `EON_MONITOR_URL=${s.panelUrl}`,
-        `EON_MONITOR_SITE_ID=${s.id}`,
-        `EON_MONITOR_SECRET=${s.secret}`,
-        `EON_MONITOR_APPROVER_KEYS=${s.approverKeys}`,
-        `EON_AGENT_URL=${s.siteurl}`,
+        `SITE_OPS_MONITOR_URL=${s.panelUrl}`,
+        `SITE_OPS_MONITOR_SITE_ID=${s.id}`,
+        `SITE_OPS_MONITOR_SECRET=${s.secret}`,
+        `SITE_OPS_MONITOR_APPROVER_KEYS=${s.approverKeys}`,
+        `SITE_OPS_AGENT_URL=${s.siteurl}`,
       ].join('\n')
     : [
-        php('EON_MONITOR_URL', s.panelUrl),
-        php('EON_MONITOR_SITE_ID', s.id),
-        php('EON_MONITOR_SECRET', s.secret),
-        php('EON_MONITOR_APPROVER_KEYS', s.approverKeys),
+        php('SITE_OPS_MONITOR_URL', s.panelUrl),
+        php('SITE_OPS_MONITOR_SITE_ID', s.id),
+        php('SITE_OPS_MONITOR_SECRET', s.secret),
+        php('SITE_OPS_MONITOR_APPROVER_KEYS', s.approverKeys),
       ].join('\n');
   const instructions = isLinux
     ? `<ol class="lead">
@@ -502,8 +502,8 @@ export function approversPage(names) {
   <code class="cmd mono" id="line"></code>
   <ol class="muted" style="margin-top:14px">
     <li>En el Monitor: variable <span class="mono">APPROVER_KEYS</span>, y reiniciarlo.</li>
-    <li>En cada sitio WordPress: <span class="mono">EON_MONITOR_APPROVER_KEYS</span> en <span class="mono">wp-config.php</span>.</li>
-    <li>En cada nodo Linux: variable <span class="mono">EON_MONITOR_APPROVER_KEYS</span> del agente.</li>
+    <li>En cada sitio WordPress: <span class="mono">SITE_OPS_MONITOR_APPROVER_KEYS</span> en <span class="mono">wp-config.php</span>.</li>
+    <li>En cada nodo Linux: variable <span class="mono">SITE_OPS_MONITOR_APPROVER_KEYS</span> del agente.</li>
   </ol>
   <p class="hint">Se pide a mano a propósito: si alguien entra al Monitor no puede sumarse como aprobador de los activos.</p>
 </div>

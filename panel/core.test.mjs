@@ -115,7 +115,7 @@ test('adapters: WordPress, cPanel and Linux planning + rule exclusions', () => {
 });
 
 test('linux-agent: verifies WebAuthn passkey, enforces allowlist and idempotency', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'eon-linux-agent-'));
+  const stateDir = mkdtempSync(join(tmpdir(), 'siteops-linux-agent-'));
   ensureHostState(stateDir);
   const approver = makeWebAuthnKey();
   const stranger = makeWebAuthnKey();

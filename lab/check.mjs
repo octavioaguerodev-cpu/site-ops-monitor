@@ -12,9 +12,9 @@ let sections = 0;
 const api = panelJson;
 const sites = () => api('/api/sites');
 const bySvc = (list, svc) => list.find((s) => s.siteurl === `http://${svc}`);
-const lastResult = (svc) => JSON.parse(wp(svc, 'eval', 'echo wp_json_encode(get_option("eon_monitor_last"));').split('\n').pop()).result;
+const lastResult = (svc) => JSON.parse(wp(svc, 'eval', 'echo wp_json_encode(get_option("site_ops_monitor_last"));').split('\n').pop()).result;
 const heartbeat = (svc) => {
-  wp(svc, 'eval', 'eon_monitor_send();');
+  wp(svc, 'eval', 'site_ops_monitor_send();');
   return lastResult(svc);
 };
 const step = (title) => {
@@ -74,11 +74,11 @@ step('métricas y credenciales en reposo');
 const metrics = await fetch(`${PANEL}/metrics`);
 assert.equal(metrics.status, 200, 'las métricas son públicas');
 const metricsText = await metrics.text();
-assert.match(metricsText, /^eon_up 1$/m);
-assert.match(metricsText, /eon_sites\{state="reportando"\} 3/);
-assert.match(metricsText, /eon_sites\{state="desconocido"\} 1/);
-assert.match(metricsText, /eon_assets_by_adapter\{adapter="wordpress"\} 3/);
-assert.match(metricsText, /eon_assets_by_adapter\{adapter="linux"\} 1/);
+assert.match(metricsText, /^siteops_up 1$/m);
+assert.match(metricsText, /siteops_sites\{state="reportando"\} 3/);
+assert.match(metricsText, /siteops_sites\{state="desconocido"\} 1/);
+assert.match(metricsText, /siteops_assets_by_adapter\{adapter="wordpress"\} 3/);
+assert.match(metricsText, /siteops_assets_by_adapter\{adapter="linux"\} 1/);
 const storedToken = docker(['exec', '-T', 'panel', 'node', '-e',
   "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('/data/panel.db');const r=d.prepare('SELECT cpanel_token FROM sites WHERE cpanel_token IS NOT NULL LIMIT 1').get();console.log(r?.cpanel_token??'')"]);
 assert.match(storedToken, /^enc:v1:/, 'el token de cPanel tiene que estar cifrado en SQLite');
@@ -86,17 +86,17 @@ assert.doesNotMatch(storedToken, /labtoken/, 'el token no puede quedar en claro'
 
 const forged = await fetch(`${PANEL}/api/heartbeat`, {
   method: 'POST',
-  headers: { 'x-eon-site': a.id, 'x-eon-timestamp': String(Math.floor(Date.now() / 1000)), 'x-eon-signature': '00'.repeat(32) },
+  headers: { 'x-siteops-site': a.id, 'x-siteops-timestamp': String(Math.floor(Date.now() / 1000)), 'x-siteops-signature': '00'.repeat(32) },
   body: JSON.stringify({ home: 'http://wp-a/' }),
 });
 assert.equal(forged.status, 401, 'heartbeat con firma inválida');
 
-const secret = wp('wp-a', 'config', 'get', 'EON_MONITOR_SECRET');
+const secret = wp('wp-a', 'config', 'get', 'SITE_OPS_MONITOR_SECRET');
 const oldBody = JSON.stringify({ home: 'http://wp-a/' });
 const oldTs = Math.floor(Date.now() / 1000) - 3600;
 const stale = await fetch(`${PANEL}/api/heartbeat`, {
   method: 'POST',
-  headers: { 'x-eon-site': a.id, 'x-eon-timestamp': String(oldTs), 'x-eon-signature': createHmac('sha256', secret).update(`${oldTs}.${oldBody}`).digest('hex') },
+  headers: { 'x-siteops-site': a.id, 'x-siteops-timestamp': String(oldTs), 'x-siteops-signature': createHmac('sha256', secret).update(`${oldTs}.${oldBody}`).digest('hex') },
   body: oldBody,
 });
 assert.equal(stale.status, 401, 'un timestamp fuera de la ventana no puede entrar');
@@ -133,7 +133,7 @@ assert.deepEqual(batch.steps.map((s) => s.type), ['backup_db', 'block_upgrade', 
 const target = JSON.parse(batch.steps[3].payload).params.version;
 
 step('aprobación con una passkey ajena y con una que no verificó al usuario');
-const stranger = ensurePasskey(join(mkdtempSync(join(tmpdir(), 'eon-')), 'stranger.pem'));
+const stranger = ensurePasskey(join(mkdtempSync(join(tmpdir(), 'siteops-')), 'stranger.pem'));
 assert.equal((await approveBatch(coreId, stranger)).status, 403);
 assert.equal((await approveBatch(coreId, undefined, { userVerified: false })).status, 403);
 assert.equal((await api(`/api/batches/${coreId}`)).status, 'proposed');
@@ -159,7 +159,7 @@ assert.match(clickup[0].body.comment.at(-1).text, /http:\/\/wp-b: excluido \(DIS
 step('el plugin rechaza replay, payload alterado y jobs para el clon');
 const runJob = (svc, job) =>
   JSON.parse(
-    wp(svc, 'eval', `echo wp_json_encode(eon_monitor_run_job(json_decode(base64_decode('${Buffer.from(JSON.stringify(job)).toString('base64')}'), true)));`)
+    wp(svc, 'eval', `echo wp_json_encode(site_ops_monitor_run_job(json_decode(base64_decode('${Buffer.from(JSON.stringify(job)).toString('base64')}'), true)));`)
       .split('\n')
       .pop(),
   );

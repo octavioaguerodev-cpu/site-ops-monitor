@@ -61,15 +61,15 @@ for (const site of SITES) {
       : JSON.parse(panelCli('add', '--label', site.label, '--siteurl', url, '--env', 'production', '--hosting', 'docker-lab', ...(site.cpanel ?? [])));
     if (!keys[svc]) throw new Error(`${svc}: ${site.cloneOf} tiene que instalarse en la misma corrida`);
 
-    wp(svc, 'config', 'set', 'EON_MONITOR_URL', 'http://panel:8080', '--type=constant');
-    wp(svc, 'config', 'set', 'EON_MONITOR_SITE_ID', keys[svc].id, '--type=constant');
-    wp(svc, 'config', 'set', 'EON_MONITOR_SECRET', keys[svc].secret, '--type=constant');
+    wp(svc, 'config', 'set', 'SITE_OPS_MONITOR_URL', 'http://panel:8080', '--type=constant');
+    wp(svc, 'config', 'set', 'SITE_OPS_MONITOR_SITE_ID', keys[svc].id, '--type=constant');
+    wp(svc, 'config', 'set', 'SITE_OPS_MONITOR_SECRET', keys[svc].secret, '--type=constant');
     wp(svc, 'plugin', 'activate', 'site-ops-monitor');
   }
-  wp(svc, 'config', 'set', 'EON_MONITOR_APPROVER_KEYS', approvers, '--type=constant');
+  wp(svc, 'config', 'set', 'SITE_OPS_MONITOR_APPROVER_KEYS', approvers, '--type=constant');
   // Send the first heartbeat now instead of waiting up to an hour, so the lab is demo-ready when setup ends.
   // Run it through wp-cron over HTTP, so the report carries the web PHP SAPI, not the CLI one.
-  wp(svc, 'eval', "wp_schedule_single_event(time()-5, 'eon_monitor_heartbeat');");
+  wp(svc, 'eval', "wp_schedule_single_event(time()-5, 'site_ops_monitor_heartbeat');");
   docker(['exec', '-T', 'panel', 'node', '-e',
     `fetch('http://${svc}/wp-cron.php?doing_wp_cron').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))`]);
   console.log(`${svc}: ${installed ? 'ya instalado' : `instalado${site.cloneOf ? ` como clon de ${site.cloneOf}` : ''}`}`);

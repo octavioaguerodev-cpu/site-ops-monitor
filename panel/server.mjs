@@ -71,11 +71,11 @@ async function readBody(req) {
 /** Asset → panel requests: HMAC over "<timestamp>.<body>" with the asset's own secret. */
 async function siteRequest(req) {
   const body = await readBody(req);
-  const site = getSite.get(String(req.headers['x-eon-site'] ?? ''));
-  const ts = Number(req.headers['x-eon-timestamp']);
+  const site = getSite.get(String(req.headers['x-siteops-site'] ?? ''));
+  const ts = Number(req.headers['x-siteops-timestamp']);
   if (!site || !Number.isInteger(ts) || Math.abs(Date.now() / 1000 - ts) > MAX_SKEW_S) return null;
   const expected = createHmac('sha256', site.secret).update(`${ts}.${body}`).digest();
-  const given = Buffer.from(String(req.headers['x-eon-signature'] ?? ''), 'hex');
+  const given = Buffer.from(String(req.headers['x-siteops-signature'] ?? ''), 'hex');
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     return { site, data: JSON.parse(body), body };
@@ -156,27 +156,27 @@ function metricsText() {
   const group = (table) => db.prepare(`SELECT status, COUNT(*) AS c FROM ${table} GROUP BY status`).all()
     .sort((a, b) => a.status.localeCompare(b.status));
   const lines = [
-    '# HELP eon_up 1 when the panel process is serving.',
-    '# TYPE eon_up gauge',
-    'eon_up 1',
-    '# HELP eon_sites Registered sites by heartbeat state.',
-    '# TYPE eon_sites gauge',
-    ...Object.entries(states).map(([state, n]) => `eon_sites{state="${state}"} ${n}`),
-    '# HELP eon_assets_by_adapter Registered assets by primary adapter.',
-    '# TYPE eon_assets_by_adapter gauge',
-    ...Object.entries(byAdapter).map(([adapter, n]) => `eon_assets_by_adapter{adapter="${adapter}"} ${n}`),
+    '# HELP siteops_up 1 when the panel process is serving.',
+    '# TYPE siteops_up gauge',
+    'siteops_up 1',
+    '# HELP siteops_sites Registered sites by heartbeat state.',
+    '# TYPE siteops_sites gauge',
+    ...Object.entries(states).map(([state, n]) => `siteops_sites{state="${state}"} ${n}`),
+    '# HELP siteops_assets_by_adapter Registered assets by primary adapter.',
+    '# TYPE siteops_assets_by_adapter gauge',
+    ...Object.entries(byAdapter).map(([adapter, n]) => `siteops_assets_by_adapter{adapter="${adapter}"} ${n}`),
   ];
-  for (const [metric, table] of [['eon_batches', 'batches'], ['eon_steps', 'steps']]) {
+  for (const [metric, table] of [['siteops_batches', 'batches'], ['siteops_steps', 'steps']]) {
     lines.push(`# HELP ${metric} Rows by status.`, `# TYPE ${metric} gauge`);
     for (const row of group(table)) lines.push(`${metric}{status="${row.status}"} ${row.c}`);
   }
   lines.push(
-    '# HELP eon_audit_events Append-only audit rows.',
-    '# TYPE eon_audit_events counter',
-    `eon_audit_events ${db.prepare('SELECT COUNT(*) AS c FROM audit').get().c}`,
-    '# HELP eon_uptime_seconds Seconds since the panel process started.',
-    '# TYPE eon_uptime_seconds gauge',
-    `eon_uptime_seconds ${Math.floor(process.uptime())}`,
+    '# HELP siteops_audit_events Append-only audit rows.',
+    '# TYPE siteops_audit_events counter',
+    `siteops_audit_events ${db.prepare('SELECT COUNT(*) AS c FROM audit').get().c}`,
+    '# HELP siteops_uptime_seconds Seconds since the panel process started.',
+    '# TYPE siteops_uptime_seconds gauge',
+    `siteops_uptime_seconds ${Math.floor(process.uptime())}`,
   );
   return `${lines.join('\n')}\n`;
 }

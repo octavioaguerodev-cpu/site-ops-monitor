@@ -142,7 +142,7 @@ Decisiones que cambian o precisan lo de arriba:
 
 - **Se aprueba con passkey** (huella, PIN o Windows Hello) desde la web del Monitor: un toque por tanda. La passkey firma la lista de hashes de los payloads de la tanda. Las claves públicas de los aprobadores se cargan a mano a propósito: quien tome el servidor del Monitor no puede sumarse como aprobador ni ordenar jobs, porque el plugin rechaza lo que no esté aprobado. Riesgo aceptado: un servidor tomado podría mostrar una tanda y hacer firmar otra.
 - **Lo aprobado es el payload exacto**: sitio, URL, tipo, parámetros y vencimiento (24 h). El plugin ejecuta cada id una sola vez.
-- **El heartbeat es la vía de entrada de jobs, más un "kick".** El panel hace `POST ?rest_route=/eon-monitor/v1/kick`: el pedido no lleva datos, solo hace que el sitio pregunte ya. Sin eso, el siguiente paso esperaría hasta una hora. Si el kick no llega, el heartbeat de cada hora toma el job.
+- **El heartbeat es la vía de entrada de jobs, más un "kick".** El panel hace `POST ?rest_route=/site-ops-monitor/v1/kick`: el pedido no lleva datos, solo hace que el sitio pregunte ya. Sin eso, el siguiente paso esperaría hasta una hora. Si el kick no llega, el heartbeat de cada hora toma el job.
 - **Los clones** (staging copiado con la misma clave) reciben 409, no pisan el estado del sitio real y no reciben jobs. El plugin además compara la URL del job con `home_url()`.
 - **`write_mu_plugin` quedó afuera del MVP.** Un mu-plugin es código arbitrario: solo puede entrar con una lista de mu-plugins por hash que venga dentro del plugin.
 - **Sin rollback de core ni de plugins**: la tanda se corta y queda el backup de la base (restaurar es manual). El cambio de PHP sí vuelve solo a la versión anterior.

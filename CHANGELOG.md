@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 — 2026-12-01
+
+Protocol namespace cleanup.
+
+### Changed
+
+- Renamed all protocol identifiers to the project's own names: `SITE_OPS_MONITOR_*` / `SITE_OPS_AGENT_*` environment variables, `X-SiteOps-*` HMAC headers, `siteops_session` cookie, `siteops_*` Prometheus metrics, `site_ops_monitor_*` PHP functions/hooks/options, `site-ops-monitor/v1` REST namespace and `siteops-*` backup/probe paths.
+- The panel now only emits project-owned identifiers; no legacy prefix remains in code, config, UI snippets or docs.
+- **Breaking:** existing plugin/agent configuration, panel sessions and encrypted cPanel tokens from previous versions are not compatible. Re-enter the new constants and secrets, or run `npm run lab:reset` in the lab.
+- Plugin version bumped to 0.5.0.
+
 ## 0.4.2 — 2026-12-01
 
 Dark-first UI with an explicit light-theme toggle.
@@ -59,7 +70,7 @@ Portfolio hardening pass. The behavior of the jobs is unchanged.
 
 ### Fixed
 
-- `plugin_update` self-update guard compared the wrong main file (`eon-monitor.php` instead of `site-ops-monitor.php`).
+- `plugin_update` self-update guard compared the wrong main file.
 - Invalid `Origin` headers no longer produce a `500`; opaque (`Origin: null`) form posts are rejected.
 - Referrer policy is `same-origin` instead of `no-referrer`: Chromium turns the `Origin` header of a form POST into `null` under `no-referrer`, which would force the panel to accept opaque origins.
 - Sanitized the working tree: private lab keys, `lab/.env` and logs are removed; `.gitignore` covers secrets, keys, backups and artifacts.

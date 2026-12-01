@@ -161,6 +161,6 @@ export function sameSite(a, b) {
 /** URL under the site root, cache-busted so a CDN can't answer with a stale copy. */
 export function siteUrl(siteurl, path) {
   const u = new URL(path, siteurl.endsWith('/') ? siteurl : `${siteurl}/`);
-  u.searchParams.set('eon', String(Date.now()));
+  u.searchParams.set('siteops', String(Date.now()));
   return u;
 }

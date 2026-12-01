@@ -6,12 +6,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const EON_MONITOR_JOBS = array( 'backup_db', 'block_upgrade', 'core_update_minor', 'plugin_update', 'verify' );
+const SITE_OPS_MONITOR_JOBS = array( 'backup_db', 'block_upgrade', 'core_update_minor', 'plugin_update', 'verify' );
 
-function eon_monitor_run_jobs( $jobs ) {
+function site_ops_monitor_run_jobs( $jobs ) {
 	foreach ( (array) $jobs as $job ) {
-		$result = eon_monitor_run_job( $job );
-		eon_monitor_post(
+		$result = site_ops_monitor_run_job( $job );
+		site_ops_monitor_post(
 			'api/jobs/result',
 			array(
 				'home'   => home_url( '/' ),
@@ -26,12 +26,12 @@ function eon_monitor_run_jobs( $jobs ) {
 	}
 }
 
-function eon_monitor_fail( $error, $extra = array() ) {
+function site_ops_monitor_fail( $error, $extra = array() ) {
 	return array_merge( array( 'ok' => false, 'error' => $error ), $extra );
 }
 
 /** Host + path, lowercase, no trailing slash: the same comparison the panel uses. */
-function eon_monitor_url_key( $url ) {
+function site_ops_monitor_url_key( $url ) {
 	$p = wp_parse_url( $url );
 	if ( empty( $p['host'] ) ) {
 		return '';
@@ -44,7 +44,7 @@ function eon_monitor_url_key( $url ) {
  * The approver touched the passkey once for the whole batch: the assertion signs sha256(manifest), and the manifest
  * lists the sha256 of each payload. Returns true or an error message.
  */
-function eon_monitor_verify_approval( $payload, $approval ) {
+function site_ops_monitor_verify_approval( $payload, $approval ) {
 	if ( ! function_exists( 'openssl_verify' ) ) {
 		return 'falta la extensión openssl de PHP';
 	}
@@ -69,7 +69,7 @@ function eon_monitor_verify_approval( $payload, $approval ) {
 		return 'la passkey no verificó al usuario';
 	}
 	$signed = $auth . hash( 'sha256', $client, true );
-	foreach ( explode( ',', EON_MONITOR_APPROVER_KEYS ) as $entry ) {
+	foreach ( explode( ',', SITE_OPS_MONITOR_APPROVER_KEYS ) as $entry ) {
 		$key = trim( substr( $entry, strrpos( $entry, ':' ) === false ? 0 : strrpos( $entry, ':' ) + 1 ) );
 		$pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split( $key, 64, "\n" ) . "-----END PUBLIC KEY-----\n";
 		if ( false !== $signature && 1 === openssl_verify( $signed, $signature, $pem, OPENSSL_ALGO_SHA256 ) ) {
@@ -80,14 +80,14 @@ function eon_monitor_verify_approval( $payload, $approval ) {
 }
 
 /** Returns the decoded payload or WP_Error. */
-function eon_monitor_verify_job( $job ) {
-	if ( ! defined( 'EON_MONITOR_APPROVER_KEYS' ) || '' === trim( EON_MONITOR_APPROVER_KEYS ) ) {
+function site_ops_monitor_verify_job( $job ) {
+	if ( ! defined( 'SITE_OPS_MONITOR_APPROVER_KEYS' ) || '' === trim( SITE_OPS_MONITOR_APPROVER_KEYS ) ) {
 		return new WP_Error( 'no_keys', 'el sitio no tiene aprobadores configurados' );
 	}
 	if ( ! is_array( $job ) || ! isset( $job['id'], $job['payload'], $job['approval'] ) || ! is_string( $job['payload'] ) ) {
 		return new WP_Error( 'malformed', 'job mal formado' );
 	}
-	$approved = eon_monitor_verify_approval( $job['payload'], $job['approval'] );
+	$approved = site_ops_monitor_verify_approval( $job['payload'], $job['approval'] );
 	if ( true !== $approved ) {
 		return new WP_Error( 'bad_approval', $approved );
 	}
@@ -95,30 +95,30 @@ function eon_monitor_verify_job( $job ) {
 	if ( ! is_array( $p ) || 1 !== ( isset( $p['v'] ) ? $p['v'] : null ) ) {
 		return new WP_Error( 'malformed', 'payload ilegible' );
 	}
-	if ( $p['id'] !== $job['id'] || EON_MONITOR_SITE_ID !== $p['site_id'] ) {
+	if ( $p['id'] !== $job['id'] || SITE_OPS_MONITOR_SITE_ID !== $p['site_id'] ) {
 		return new WP_Error( 'wrong_site', 'el job es para otro sitio' );
 	}
-	if ( eon_monitor_url_key( $p['home'] ) !== eon_monitor_url_key( home_url( '/' ) ) ) {
+	if ( site_ops_monitor_url_key( $p['home'] ) !== site_ops_monitor_url_key( home_url( '/' ) ) ) {
 		return new WP_Error( 'wrong_site', 'el job es para otra URL (¿clon?)' );
 	}
 	if ( (int) $p['expires_at'] < time() ) {
 		return new WP_Error( 'expired', 'job vencido' );
 	}
-	if ( ! in_array( $p['type'], EON_MONITOR_JOBS, true ) ) {
+	if ( ! in_array( $p['type'], SITE_OPS_MONITOR_JOBS, true ) ) {
 		return new WP_Error( 'unknown_job', 'job fuera de la lista' );
 	}
 	return $p;
 }
 
-function eon_monitor_run_job( $job ) {
-	$p = eon_monitor_verify_job( $job );
+function site_ops_monitor_run_job( $job ) {
+	$p = site_ops_monitor_verify_job( $job );
 	if ( is_wp_error( $p ) ) {
-		return eon_monitor_fail( $p->get_error_message() );
+		return site_ops_monitor_fail( $p->get_error_message() );
 	}
 	// At most once: the id is recorded before running, so a crash mid-job never re-runs it.
-	$done = (array) get_option( 'eon_monitor_executed', array() );
+	$done = (array) get_option( 'site_ops_monitor_executed', array() );
 	if ( isset( $done[ $p['id'] ] ) ) {
-		return eon_monitor_fail( 'job ya ejecutado' );
+		return site_ops_monitor_fail( 'job ya ejecutado' );
 	}
 	foreach ( $done as $id => $at ) {
 		if ( $at < time() - 3 * DAY_IN_SECONDS ) { // older than any job's expiry
@@ -126,27 +126,27 @@ function eon_monitor_run_job( $job ) {
 		}
 	}
 	$done[ $p['id'] ] = time();
-	update_option( 'eon_monitor_executed', $done, false );
+	update_option( 'site_ops_monitor_executed', $done, false );
 
 	if ( function_exists( 'set_time_limit' ) ) {
 		@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- disabled on some hosts
 	}
 	$params = isset( $p['params'] ) && is_array( $p['params'] ) ? $p['params'] : array();
 	try {
-		return call_user_func( 'eon_monitor_job_' . $p['type'], $params );
+		return call_user_func( 'site_ops_monitor_job_' . $p['type'], $params );
 	} catch ( Throwable $e ) {
-		return eon_monitor_fail( get_class( $e ) . ': ' . $e->getMessage() );
+		return site_ops_monitor_fail( get_class( $e ) . ': ' . $e->getMessage() );
 	}
 }
 
-function eon_monitor_load_admin() {
+function site_ops_monitor_load_admin() {
 	require_once ABSPATH . 'wp-admin/includes/admin.php';
 	require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 }
 
 /** File mods allowed and the filesystem writable without asking for FTP credentials. */
-function eon_monitor_can_write() {
-	if ( ! wp_is_file_mod_allowed( 'eon_monitor' ) ) {
+function site_ops_monitor_can_write() {
+	if ( ! wp_is_file_mod_allowed( 'site_ops_monitor' ) ) {
 		return 'DISALLOW_FILE_MODS activo';
 	}
 	if ( 'direct' !== get_filesystem_method() ) {
@@ -162,11 +162,11 @@ function eon_monitor_can_write() {
  * in a directory denied by .htaccess. Keeps the last 3.
  * ponytail: LIMIT/OFFSET paging is O(n²) on huge tables and there is no restore job; restore is manual (mysql < file).
  */
-function eon_monitor_job_backup_db( $params ) {
+function site_ops_monitor_job_backup_db( $params ) {
 	global $wpdb;
-	$dir = WP_CONTENT_DIR . '/eon-backups';
+	$dir = WP_CONTENT_DIR . '/siteops-backups';
 	if ( ! wp_mkdir_p( $dir ) ) {
-		return eon_monitor_fail( "no se pudo crear $dir" );
+		return site_ops_monitor_fail( "no se pudo crear $dir" );
 	}
 	file_put_contents( "$dir/.htaccess", "Require all denied\nDeny from all\n" );
 	file_put_contents( "$dir/index.php", "<?php\n// Silence is golden.\n" );
@@ -174,7 +174,7 @@ function eon_monitor_job_backup_db( $params ) {
 	$file = $dir . '/db-' . gmdate( 'Ymd-His' ) . '-' . wp_generate_password( 20, false ) . '.sql.gz';
 	$gz   = gzopen( $file, 'wb6' );
 	if ( ! $gz ) {
-		return eon_monitor_fail( 'no se pudo escribir el backup' );
+		return site_ops_monitor_fail( 'no se pudo escribir el backup' );
 	}
 	$tables = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix ) . '%' ) );
 	$rows   = 0;
@@ -200,7 +200,7 @@ function eon_monitor_job_backup_db( $params ) {
 	}
 	gzclose( $gz );
 	if ( $wpdb->last_error ) {
-		return eon_monitor_fail( 'error de base durante el backup: ' . $wpdb->last_error );
+		return site_ops_monitor_fail( 'error de base durante el backup: ' . $wpdb->last_error );
 	}
 
 	$backups = glob( "$dir/db-*.sql.gz" );
@@ -224,27 +224,27 @@ function eon_monitor_job_backup_db( $params ) {
  * Goes at the top of the root .htaccess: below the WordPress block a missing directory is rewritten to index.php first.
  * ponytail: assumes wp-content sits under the .htaccess directory; custom WP_CONTENT_DIR layouts need a server-level rule.
  */
-function eon_monitor_job_block_upgrade( $params ) {
-	eon_monitor_load_admin();
+function site_ops_monitor_job_block_upgrade( $params ) {
+	site_ops_monitor_load_admin();
 	if ( ! got_mod_rewrite() ) {
-		return eon_monitor_fail( 'el servidor no usa .htaccess con mod_rewrite (¿nginx?): bloquear /wp-content/upgrade/ en el servidor' );
+		return site_ops_monitor_fail( 'el servidor no usa .htaccess con mod_rewrite (¿nginx?): bloquear /wp-content/upgrade/ en el servidor' );
 	}
-	$writable = eon_monitor_can_write();
+	$writable = site_ops_monitor_can_write();
 	if ( true !== $writable ) {
-		return eon_monitor_fail( $writable );
+		return site_ops_monitor_fail( $writable );
 	}
 	$file    = get_home_path() . '.htaccess';
 	$current = file_exists( $file ) ? file_get_contents( $file ) : '';
 	if ( false === $current ) {
-		return eon_monitor_fail( 'no se pudo leer .htaccess' );
+		return site_ops_monitor_fail( 'no se pudo leer .htaccess' );
 	}
-	if ( file_exists( $file ) && ! file_exists( $file . '.eon-bak' ) ) {
-		copy( $file, $file . '.eon-bak' );
+	if ( file_exists( $file ) && ! file_exists( $file . '.siteops-bak' ) ) {
+		copy( $file, $file . '.siteops-bak' );
 	}
-	$block = "# BEGIN EON Monitor\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^wp-content/upgrade/ - [F,L]\n</IfModule>\n# END EON Monitor\n\n";
-	$rest  = preg_replace( '/# BEGIN EON Monitor.*?# END EON Monitor\n*/s', '', $current );
+	$block = "# BEGIN Site Ops Monitor\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^wp-content/upgrade/ - [F,L]\n</IfModule>\n# END Site Ops Monitor\n\n";
+	$rest  = preg_replace( '/# BEGIN Site Ops Monitor.*?# END Site Ops Monitor\n*/s', '', $current );
 	if ( false === file_put_contents( $file, $block . $rest, LOCK_EX ) ) {
-		return eon_monitor_fail( 'no se pudo escribir .htaccess' );
+		return site_ops_monitor_fail( 'no se pudo escribir .htaccess' );
 	}
 	return array(
 		'ok'   => true,
@@ -254,11 +254,11 @@ function eon_monitor_job_block_upgrade( $params ) {
 
 // ---------------------------------------------------------------- core_update_minor
 
-function eon_monitor_branch( $version ) {
+function site_ops_monitor_branch( $version ) {
 	return implode( '.', array_slice( explode( '.', $version ), 0, 2 ) );
 }
 
-function eon_monitor_installed_core_version() {
+function site_ops_monitor_installed_core_version() {
 	$read = function () {
 		include ABSPATH . WPINC . '/version.php';
 		return $wp_version;
@@ -267,19 +267,19 @@ function eon_monitor_installed_core_version() {
 }
 
 /** Same branch only: 6.9.4 → 6.9.11, never 6.9 → 7.1. */
-function eon_monitor_job_core_update_minor( $params ) {
-	eon_monitor_load_admin();
-	$from    = eon_monitor_installed_core_version();
+function site_ops_monitor_job_core_update_minor( $params ) {
+	site_ops_monitor_load_admin();
+	$from    = site_ops_monitor_installed_core_version();
 	$version = isset( $params['version'] ) ? (string) $params['version'] : '';
 	if ( isset( $params['from'] ) && $params['from'] !== $from ) {
-		return eon_monitor_fail( "el sitio está en $from, el job se aprobó desde {$params['from']}" );
+		return site_ops_monitor_fail( "el sitio está en $from, el job se aprobó desde {$params['from']}" );
 	}
-	if ( eon_monitor_branch( $version ) !== eon_monitor_branch( $from ) || version_compare( $version, $from, '<=' ) ) {
-		return eon_monitor_fail( "$from → $version no es un update de la misma rama" );
+	if ( site_ops_monitor_branch( $version ) !== site_ops_monitor_branch( $from ) || version_compare( $version, $from, '<=' ) ) {
+		return site_ops_monitor_fail( "$from → $version no es un update de la misma rama" );
 	}
-	$writable = eon_monitor_can_write();
+	$writable = site_ops_monitor_can_write();
 	if ( true !== $writable ) {
-		return eon_monitor_fail( $writable );
+		return site_ops_monitor_fail( $writable );
 	}
 
 	$offer = null;
@@ -295,15 +295,15 @@ function eon_monitor_job_core_update_minor( $params ) {
 		}
 	}
 	if ( ! $offer ) {
-		return eon_monitor_fail( "WordPress.org no ofrece $version para este sitio" );
+		return site_ops_monitor_fail( "WordPress.org no ofrece $version para este sitio" );
 	}
 
 	$skin     = new Automatic_Upgrader_Skin();
 	$upgrader = new Core_Upgrader( $skin );
 	$result   = $upgrader->upgrade( $offer );
-	$to       = eon_monitor_installed_core_version();
+	$to       = site_ops_monitor_installed_core_version();
 	if ( is_wp_error( $result ) || ! $result || $to !== $version ) {
-		return eon_monitor_fail(
+		return site_ops_monitor_fail(
 			is_wp_error( $result ) ? $result->get_error_code() . ': ' . $result->get_error_message() : "el core quedó en $to",
 			array( 'messages' => $skin->get_upgrade_messages() )
 		);
@@ -317,24 +317,24 @@ function eon_monitor_job_core_update_minor( $params ) {
 
 // ---------------------------------------------------------------- plugin_update
 
-function eon_monitor_job_plugin_update( $params ) {
-	eon_monitor_load_admin();
+function site_ops_monitor_job_plugin_update( $params ) {
+	site_ops_monitor_load_admin();
 	$file    = isset( $params['file'] ) ? (string) $params['file'] : '';
 	$version = isset( $params['version'] ) ? (string) $params['version'] : '';
 	$plugins = get_plugins();
 	if ( ! isset( $plugins[ $file ] ) ) {
-		return eon_monitor_fail( "plugin $file no instalado" );
+		return site_ops_monitor_fail( "plugin $file no instalado" );
 	}
 	if ( plugin_basename( dirname( __FILE__ ) . '/site-ops-monitor.php' ) === $file ) {
-		return eon_monitor_fail( 'el plugin no se actualiza a sí mismo por este canal' );
+		return site_ops_monitor_fail( 'el plugin no se actualiza a sí mismo por este canal' );
 	}
 	$from = $plugins[ $file ]['Version'];
 	if ( isset( $params['from'] ) && $params['from'] !== $from ) {
-		return eon_monitor_fail( "el plugin está en $from, el job se aprobó desde {$params['from']}" );
+		return site_ops_monitor_fail( "el plugin está en $from, el job se aprobó desde {$params['from']}" );
 	}
-	$writable = eon_monitor_can_write();
+	$writable = site_ops_monitor_can_write();
 	if ( true !== $writable ) {
-		return eon_monitor_fail( $writable );
+		return site_ops_monitor_fail( $writable );
 	}
 	$t = get_site_transient( 'update_plugins' );
 	if ( ! isset( $t->response[ $file ]->new_version ) || $t->response[ $file ]->new_version !== $version ) {
@@ -342,7 +342,7 @@ function eon_monitor_job_plugin_update( $params ) {
 		$t = get_site_transient( 'update_plugins' );
 	}
 	if ( ! isset( $t->response[ $file ]->new_version ) || $t->response[ $file ]->new_version !== $version ) {
-		return eon_monitor_fail( "la versión ofrecida ya no es $version" );
+		return site_ops_monitor_fail( "la versión ofrecida ya no es $version" );
 	}
 
 	$was_active = is_plugin_active( $file );
@@ -355,7 +355,7 @@ function eon_monitor_job_plugin_update( $params ) {
 	wp_clean_plugins_cache();
 	$data = get_plugin_data( WP_PLUGIN_DIR . '/' . $file, false, false );
 	if ( is_wp_error( $result ) || ! $result || $data['Version'] !== $version ) {
-		return eon_monitor_fail(
+		return site_ops_monitor_fail(
 			is_wp_error( $result ) ? $result->get_error_code() . ': ' . $result->get_error_message() : "el plugin quedó en {$data['Version']}",
 			array( 'messages' => $skin->get_upgrade_messages() )
 		);
@@ -372,15 +372,15 @@ function eon_monitor_job_plugin_update( $params ) {
 // ---------------------------------------------------------------- verify
 
 /** Core checksums, administrators not in the approved snapshot, PHP files in uploads/. */
-function eon_monitor_job_verify( $params ) {
-	eon_monitor_load_admin();
-	$version   = eon_monitor_installed_core_version();
+function site_ops_monitor_job_verify( $params ) {
+	site_ops_monitor_load_admin();
+	$version   = site_ops_monitor_installed_core_version();
 	$checksums = get_core_checksums( $version, get_locale() );
 	if ( ! $checksums && 'en_US' !== get_locale() ) {
 		$checksums = get_core_checksums( $version, 'en_US' );
 	}
 	if ( ! is_array( $checksums ) ) {
-		return eon_monitor_fail( "no se pudieron leer los checksums de $version" );
+		return site_ops_monitor_fail( "no se pudieron leer los checksums de $version" );
 	}
 	$modified = array();
 	$missing  = array();
@@ -396,7 +396,7 @@ function eon_monitor_job_verify( $params ) {
 	}
 
 	$expected   = isset( $params['admins'] ) ? (array) $params['admins'] : array();
-	$new_admins = array_values( array_diff( eon_monitor_admin_logins(), $expected ) );
+	$new_admins = array_values( array_diff( site_ops_monitor_admin_logins(), $expected ) );
 
 	$uploads_php = array();
 	$uploads     = wp_upload_dir( null, false );
