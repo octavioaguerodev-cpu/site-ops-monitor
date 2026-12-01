@@ -1,0 +1,100 @@
+# Lab local: panel, tres WordPress y dobles de cPanel/ClickUp. Los sitios se ven entre sí por la red de Docker (http://wp-a, ...).
+# APPROVER_KEYS sale de lab/.env, que escribe setup.mjs.
+name: site-ops-monitor-lab
+
+x-wp: &wp
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - ../plugin/site-ops-monitor:/var/www/html/wp-content/plugins/site-ops-monitor:ro
+    - ./.cache/wp-cli.phar:/opt/wp-cli.phar:ro
+
+x-wp-env: &wp-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_USER: root
+  WORDPRESS_DB_PASSWORD: lab
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: lab
+    volumes:
+      - ./initdb.sql:/docker-entrypoint-initdb.d/initdb.sql:ro
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 30
+
+  panel:
+    image: node:24-alpine
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PANEL_DB: /data/panel.db
+      PANEL_PUBLIC_URL: http://panel:8080
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-lab}
+      PANEL_SECRET_KEY: ${PANEL_SECRET_KEY:-lab-secret-key}
+      PORT: "8080"
+      APPROVER_KEYS: ${APPROVER_KEYS:-}
+      CLICKUP_API_URL: http://fakes:9000/clickup
+      CLICKUP_API_KEY: lab-clickup-key
+      CLICKUP_MENTION_USER_ID: "42"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    volumes:
+      - ../panel:/app:ro
+      - panel:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  fakes:
+    image: node:24-alpine
+    command: ["node", "/app/fakes.mjs"]
+    volumes:
+      - ./fakes.mjs:/app/fakes.mjs:ro
+      - cpanel-state:/state
+    ports:
+      - "127.0.0.1:9000:9000"
+
+  # WordPress 6.9.4 (lo instala setup) con PHP 8.3: tiene update de la misma rama.
+  wp-a:
+    <<: *wp
+    image: wordpress:php8.3-apache
+    environment:
+      <<: *wp-env
+      WORDPRESS_DB_NAME: wp_a
+
+  # Rama vieja, PHP 8.1, updates apagados a propósito. Canal cpanel contra el doble.
+  wp-b:
+    <<: *wp
+    image: wordpress:php8.1-apache
+    environment:
+      <<: *wp-env
+      WORDPRESS_DB_NAME: wp_b
+      WORDPRESS_CONFIG_EXTRA: |
+        define('DISALLOW_FILE_MODS', true);
+        define('AUTOMATIC_UPDATER_DISABLED', true);
+    volumes:
+      - ../plugin/site-ops-monitor:/var/www/html/wp-content/plugins/site-ops-monitor:ro
+      - ./.cache/wp-cli.phar:/opt/wp-cli.phar:ro
+      - ./sim-broken-php.php:/var/www/html/wp-content/mu-plugins/sim-broken-php.php:ro
+      - cpanel-state:/cpanel-state:ro
+
+  # Staging clonado de wp-a: misma clave del panel, otra URL.
+  wp-c:
+    <<: *wp
+    image: wordpress:php8.3-apache
+    environment:
+      <<: *wp-env
+      WORDPRESS_DB_NAME: wp_c
+
+volumes:
+  db:
+  panel:
+  cpanel-state:

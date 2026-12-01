@@ -1,0 +1,3 @@
+# Keep the repository LF-only so Docker, Node and PHP see the same bytes on every OS.
+* text=auto eol=lf
+*.png binary

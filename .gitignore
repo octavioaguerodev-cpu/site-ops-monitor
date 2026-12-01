@@ -1,0 +1,25 @@
+# Dependencies and local data
+node_modules/
+data/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+lab/.env
+lab/.cache/
+*.pem
+*.key
+*.p12
+
+# Logs and local artifacts
+*.log
+*.sql.gz
+*.bak
+*.zip
+*.phar
+
+# OS / editor / tooling
+.DS_Store
+Thumbs.db
+.playwright-cli/

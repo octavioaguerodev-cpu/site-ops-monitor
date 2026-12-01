@@ -1,0 +1,33 @@
+# Changelog
+
+## 0.3.0 — 2026-12-01
+
+Portfolio hardening pass. The behavior of the jobs is unchanged.
+
+### Added
+
+- Panel authentication: single password, signed `HttpOnly; SameSite=Strict` session cookie, login page, logout.
+- Login rate limit (10 attempts / 5 min per IP) and batch-creation limit (30 / min per IP).
+- Security headers (`nosniff`, `frame-ancestors` via `X-Frame-Options`, `same-origin` referrer policy, `no-store`).
+- `/health` endpoint and a Docker healthcheck for the panel.
+- Append-only audit table and `/audit` page (proposal, approval, cancellation, finish).
+- Structured JSON logs with request and batch ids.
+- Site states `reportando` / `atrasado` / `desconocido`.
+- 90-minute timeout for `released` steps the site never picks up.
+- Conditional batch approval update, closing an approval race.
+- Tests: panel auth required, stale HMAC timestamp, deep cancellation.
+- Hosting credentials encrypted at rest (AES-256-GCM, key from `PANEL_SECRET_KEY`); legacy plaintext rows migrate on startup.
+- Prometheus metrics at `/metrics` (counts only, no names, URLs or secrets).
+- Cryptography unit tests (`npm run test:unit`) and a GitHub Actions workflow.
+- README (EN/ES), ADRs, demo script, changelog, license, `.env.example`.
+
+### Fixed
+
+- `plugin_update` self-update guard compared the wrong main file (`eon-monitor.php` instead of `site-ops-monitor.php`).
+- Invalid `Origin` headers no longer produce a `500`; opaque (`Origin: null`) form posts are rejected.
+- Referrer policy is `same-origin` instead of `no-referrer`: Chromium turns the `Origin` header of a form POST into `null` under `no-referrer`, which would force the panel to accept opaque origins.
+- Sanitized the working tree: private lab keys, `lab/.env` and logs are removed; `.gitignore` covers secrets, keys, backups and artifacts.
+
+## 0.2.0 — 2026-11
+
+Initial MVP: outbound heartbeat, clone detection, allowlisted jobs, batch proposal, WebAuthn approval, cPanel PHP adapter with rollback, Docker lab and end-to-end check.
