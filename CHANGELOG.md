@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2 — 2026-12-01
+
+Footer copy cleanup.
+
+### Changed
+
+- Replaced the footer text with “Site Ops Monitor · control de operaciones”; removed the “parcheo con aprobación humana” phrase.
+- Refreshed screenshots and redeployed the Cloudflare demo.
+
 ## 0.5.1 — 2026-12-01
 
 UI feedback fixes.

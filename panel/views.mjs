@@ -153,7 +153,7 @@ ${nav ? `<nav>${link('/', 'sites', 'Sitios')}${link('/batches', 'batches', 'Tand
 ${nav ? `<form class="inline" method="post" action="/logout"><button class="btn ghost small" type="submit">Salir</button></form>` : ''}
 </div></header>
 ${body}
-<footer>Site Ops Monitor · plano de control y parcheo con aprobación humana${refresh ? ' · se actualiza solo cada ' + refresh + ' s' : ''}</footer>
+<footer>Site Ops Monitor · control de operaciones${refresh ? ' · se actualiza solo cada ' + refresh + ' s' : ''}</footer>
 </div><script>${THEME_JS}</script>${script ? `<script>${script}</script>` : ''}</body></html>`;
 }
 
