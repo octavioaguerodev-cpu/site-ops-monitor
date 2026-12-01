@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.2 — 2026-12-01
+
+Dark-first UI with an explicit light-theme toggle.
+
+### Changed
+
+- Dark theme is the default: charcoal surfaces, warm gray text and an amber accent, deliberately avoiding the previous navy/blue palette and serif display type.
+- Added a header button to switch between dark and light themes; the choice is stored in `localStorage`.
+- The light theme keeps the same neutral/amber system with no external font requests.
+- Refreshed screenshots and redeployed the Cloudflare demo.
+
 ## 0.4.1 — 2026-12-01
 
 UI refresh and public-demo hardening.

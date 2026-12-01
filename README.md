@@ -38,6 +38,7 @@ This project separates the **control plane** (inventory, rule exclusions, human 
 - **Canary rollout with pause and auto-abort.** A batch in `canary` mode runs only on the first eligible asset, verifies health, and pauses (`Canary OK · en pausa`) until the operator clicks **Expandir al resto**. If the canary fails, the rest of the fleet is cancelled automatically.
 - **Verification and rollback where it exists.** Core checksums, admins, uploads, Linux services and HTTP checks after every operation; PHP changes roll back automatically if the site stops answering `200`. Core/plugin rollback is **not** implemented.
 - **Traceability.** Append-only audit table (propose, approve, canary expand, cancel, finish), JSON-line logs with batch ids, and Prometheus metrics at `/metrics` (counts by state and adapter, no names or URLs).
+- **Dark UI by default with a light-theme toggle.** System fonts, no external font requests; the choice is stored in `localStorage`.
 - **Hosting credentials encrypted at rest.** cPanel tokens are stored with AES-256-GCM and a key derived from `PANEL_SECRET_KEY`; legacy plaintext rows are migrated on startup.
 - **One ClickUp comment per finished batch**, never per step.
 

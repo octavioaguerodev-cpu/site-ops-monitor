@@ -28,6 +28,7 @@ Documentación completa en inglés: [`README.md`](README.md). Guion de demo: [`d
 - **Aprobación humana con passkey** (huella / PIN / Windows Hello) sobre el manifiesto SHA-256 de los payloads firmados. Tanto el plugin PHP como el agente Linux verifican la firma ES256 y el bit `UV=1` antes de ejecutar.
 - **Despliegue Canary con pausa y aborto automático:** en modo `canary`, la tanda corre primero sobre el primer activo elegible, verifica su salud y queda en pausa (`Canary OK · en pausa`) hasta que el operador confirma **Expandir al resto**. Si el canary falla, el resto de la flota se cancela automáticamente.
 - **Auditoría append-only**, logs JSON con id de tanda y métricas Prometheus en `/metrics` (por estado y por adaptador, sin nombres ni URLs).
+- **UI oscura por defecto con botón para pasar a clara.** Tipografía del sistema, sin pedidos a Google Fonts; la preferencia se guarda en `localStorage`.
 - **Credenciales de hosting cifradas en reposo** con AES-256-GCM (`PANEL_SECRET_KEY`).
 - **Un comentario en ClickUp por tanda terminada.**
 
