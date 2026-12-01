@@ -29,10 +29,14 @@ nav{display:flex;gap:4px}
 nav a{padding:8px 12px;border-radius:8px;color:var(--muted);font-weight:500;font-size:13px}
 nav a:hover{background:var(--surface-2);color:var(--ink);text-decoration:none}
 nav a.on{background:var(--surface);color:var(--accent);box-shadow:var(--shadow)}
-.theme-toggle{white-space:nowrap}
-.when-light{display:none}
-[data-theme="light"] .when-dark{display:none}
-[data-theme="light"] .when-light{display:inline}
+.theme-switch{background:none;border:0;padding:0;cursor:pointer;display:inline-flex;align-items:center;line-height:0;border-radius:999px}
+.theme-switch-track{width:44px;height:24px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line-strong);position:relative;display:block;transition:background .2s,border-color .2s}
+.theme-switch-knob{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--ink);transition:transform .2s,background .2s}
+[data-theme="light"] .theme-switch-track{background:var(--accent-soft);border-color:var(--accent-line)}
+[data-theme="light"] .theme-switch-knob{transform:translateX(20px);background:var(--accent)}
+.theme-switch:hover .theme-switch-track{border-color:var(--accent)}
+.theme-switch:focus-visible{outline:none}
+.theme-switch:focus-visible .theme-switch-track{box-shadow:0 0 0 3px var(--focus)}
 .eyebrow{font-size:11px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
 h1{font-size:32px;line-height:1.2;color:var(--ink);margin:10px 0 8px;letter-spacing:-.02em;font-weight:650}
 h1 em,h2 em{font-style:normal;color:var(--accent);font-weight:650}
@@ -87,6 +91,8 @@ code.cmd{display:block;padding:12px 14px;border-radius:8px;background:var(--code
 .panel-form[open]>summary::before{content:"–"}
 .form{padding:0 20px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 18px}
 .form .full{grid-column:1/-1}
+.field-group{display:flex;flex-direction:column;gap:8px}
+.field-label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 label.field{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 input[type=text],input[type=url],input[type=password],select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--input-bg);border:1px solid var(--line-strong);border-radius:8px;padding:10px 12px;outline:none}
 input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus)}
@@ -119,11 +125,18 @@ footer{margin-top:36px;color:var(--muted);font-size:12px}
 const THEME_JS = `(() => {
   const btn = document.querySelector('[data-theme-toggle]');
   if (!btn) return;
+  const root = document.documentElement;
+  const sync = () => {
+    const light = root.dataset.theme === 'light';
+    btn.setAttribute('aria-checked', String(light));
+    btn.setAttribute('aria-label', light ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro');
+    btn.title = light ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro';
+  };
+  sync();
   btn.addEventListener('click', () => {
-    const root = document.documentElement;
-    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
-    root.dataset.theme = next;
-    try { localStorage.setItem('siteops-theme', next); } catch {}
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('siteops-theme', root.dataset.theme); } catch {}
+    sync();
   });
 })();`;
 
@@ -136,7 +149,7 @@ function layout({ title, active, refresh, body, script = '', nav = true }) {
 <header><span class="brand">Site Ops</span><span class="product">Monitor</span>
 <div class="header-actions">
 ${nav ? `<nav>${link('/', 'sites', 'Sitios')}${link('/batches', 'batches', 'Tandas')}${link('/approvers', 'approvers', 'Aprobadores')}${link('/audit', 'audit', 'Auditoría')}</nav>` : ''}
-<button class="btn ghost small theme-toggle" type="button" data-theme-toggle aria-label="Cambiar tema" title="Cambiar tema"><span class="when-dark">Claro</span><span class="when-light">Oscuro</span></button>
+<button class="theme-switch" type="button" data-theme-toggle role="switch" aria-checked="false" aria-label="Cambiar a tema claro" title="Cambiar tema"><span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-knob"></span></span></button>
 ${nav ? `<form class="inline" method="post" action="/logout"><button class="btn ghost small" type="submit">Salir</button></form>` : ''}
 </div></header>
 ${body}
@@ -230,7 +243,7 @@ ${stats}
   <label class="field">URL del activo<input type="url" name="siteurl" required placeholder="https://www.ejemplo.com.ar"></label>
   <label class="field">Entorno<select name="environment"><option value="production">Producción</option><option value="staging">Staging</option><option value="development">Desarrollo</option></select></label>
   <label class="field">Hosting / Infra<input type="text" name="hosting" placeholder="Banahosting, VPS, Docker, AWS…"></label>
-  <div class="field full"><label class="field">Adaptadores / Canales</label><div class="checks">
+  <div class="field-group full"><span class="field-label">Adaptadores / Canales</span><div class="checks">
     <label class="check"><input type="checkbox" name="channels" value="wp" checked> WordPress (plugin)</label>
     <label class="check"><input type="checkbox" name="channels" value="cpanel"> cPanel (para cambiar PHP)</label>
     <label class="check"><input type="checkbox" name="channels" value="linux"> Linux (agente de nodo)</label>
@@ -403,7 +416,7 @@ function newBatchForm(sites) {
     `<label class="check"><input type="radio" name="plan_type" value="${value}"${checked ? ' checked' : ''}> ${text}</label>`;
   return `<details class="card panel-form"><summary>Nueva tanda</summary>
 <form class="form" method="post" action="/batches">
-  <div class="field full"><label class="field">Qué hacer</label><div class="checks">
+  <div class="field-group full"><span class="field-label">Qué hacer</span><div class="checks">
     ${plan('core-minor', 'Actualizar WordPress (misma rama)', true)}
     ${plan('block-upgrade', 'Solo bloquear /wp-content/upgrade/')}
     ${plan('plugin', 'Actualizar un plugin (WP)')}
@@ -415,11 +428,11 @@ function newBatchForm(sites) {
   <label class="field">Plugin<input type="text" name="plugin_file" placeholder="akismet/akismet.php"><span class="hint">Solo si elegiste "Actualizar un plugin".</span></label>
   <label class="field">Versión de PHP<input type="text" name="php_version" placeholder="ea-php83"><span class="hint">Solo si elegiste "Cambiar PHP".</span></label>
   <label class="field">Servicio Linux<input type="text" name="service_name" placeholder="nginx"><span class="hint">Solo si elegiste "Recargar servicio".</span></label>
-  <div class="field full"><label class="field">Estrategia de despliegue</label><div class="checks">
+  <div class="field-group full"><span class="field-label">Estrategia de despliegue</span><div class="checks">
     <label class="check"><input type="radio" name="rollout" value="auto" checked> Continuo (frena ante el primer fallo)</label>
     <label class="check"><input type="radio" name="rollout" value="canary"> Canary con pausa (valida el primer activo antes de expandir)</label>
   </div></div>
-  <div class="field full"><label class="field">En qué sitios / nodos</label><div class="checks">
+  <div class="field-group full"><span class="field-label">En qué sitios / nodos</span><div class="checks">
     <label class="check"><input type="checkbox" name="sites" value="all"> Todos</label>
     ${sites.map((s) => `<label class="check"><input type="checkbox" name="sites" value="${esc(s.siteurl)}"> ${esc(s.label)}</label>`).join('')}
   </div><span class="hint">Los que no soportan la capacidad o tienen restricciones quedan afuera solos y la tanda dice por qué.</span></div>

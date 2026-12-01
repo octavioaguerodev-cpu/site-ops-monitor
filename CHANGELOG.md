@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 — 2026-12-01
+
+UI feedback fixes.
+
+### Changed
+
+- Replaced the text theme button with an accessible slider switch (`role="switch"`, `aria-checked`, dynamic label) that keeps the dark/light preference in `localStorage`.
+- Fixed the "Adaptadores / Canales", "Qué hacer", "Estrategia de despliegue" and "En qué sitios / nodos" groups: label and checkbox rows now use an explicit 8px flex gap instead of touching.
+- Refreshed screenshots and redeployed the Cloudflare demo.
+
 ## 0.5.0 — 2026-12-01
 
 Protocol namespace cleanup.

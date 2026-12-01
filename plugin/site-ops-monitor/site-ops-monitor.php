@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Site Ops Monitor
  * Description: Envía el estado del sitio a un panel de operaciones y ejecuta una lista cerrada de jobs firmados por un aprobador. No es una shell.
- * Version: 0.5.0
+ * Version: 0.5.1
  * Requires at least: 5.5
  * Requires PHP: 7.2
  * Author: Personal project
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SITE_OPS_MONITOR_VERSION', '0.5.0' );
+define( 'SITE_OPS_MONITOR_VERSION', '0.5.1' );
 
 require_once __DIR__ . '/jobs.php';
 
