@@ -7,6 +7,13 @@ Plano de control de operaciones multi-adaptador para infraestructura heterogéne
 
 > **Solo laboratorio / demo.** No es software de producción. No expongas el panel a internet ni lo conectes a activos reales sin el hardening descripto en [Limitaciones](#limitaciones).
 
+## Dos formas de probarlo
+
+- **Demo online en Cloudflare Workers:** el enlace público corre el plano de control en el edge con agentes WordPress y Linux **simulados**. Es una demo interactiva del producto: no instala nada, no modifica sistemas reales y el estado se reinicia cuando quieras.
+- **Laboratorio Docker completo:** corre WordPress, MariaDB, el plugin PHP, un agente Linux y dobles de cPanel/ClickUp. `npm run lab:test` demuestra las operaciones reales, la verificación WebAuthn, la idempotencia y el rollback.
+
+El enlace sirve para recorrer el flujo; el laboratorio Docker es la prueba de que las operaciones se ejecutan.
+
 Documentación completa en inglés: [`README.md`](README.md). Guion de demo: [`docs/demo.md`](docs/demo.md). ADRs (0001–0006): [`docs/adr/`](docs/adr/).
 
 ## Qué hace

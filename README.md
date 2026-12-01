@@ -7,6 +7,13 @@ A multi-adapter operations control plane for heterogeneous infrastructure (WordP
 
 > **Demo / lab only.** This is not production software. Do not expose a real panel to the internet or point it at production assets without the hardening described in [Limitations & threat model](#limitations--threat-model).
 
+## Two ways to try it
+
+- **Live edge demo (Cloudflare Workers):** the public link runs the control plane at the edge with **simulated** WordPress and Linux agents. It is an interactive product demo: no install, no real changes, state resets on demand.
+- **Full Docker lab:** runs real WordPress, MariaDB, the PHP plugin, a Linux host agent and cPanel/ClickUp doubles. `npm run lab:test` proves the actual operations, WebAuthn verification, idempotency and rollback.
+
+The link is for clicking through the flow; the Docker lab is the proof that the operations execute.
+
 ## The problem
 
 Patching a fleet of WordPress sites and Linux nodes by hand breaks down in predictable ways: outside scans report the wrong versions, the inventory lives in a task tracker without domains, access is scattered across cPanel sessions and SSH keys, several assets have updates or modifications locked on purpose, and staging clones share production's credentials. Giving an autonomous agent root SSH or arbitrary WP-CLI turns a panel compromise into fleet-wide remote code execution.

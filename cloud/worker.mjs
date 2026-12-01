@@ -290,7 +290,7 @@ function advanceDemoBatch(b) {
 
 function withDemoBar(html) {
   const bar = `<div class="banner ok" style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
-  <div><b>Demo interactiva en Cloudflare Workers</b> · Contraseña: <span class="mono">lab</span> · Comparte <span class="mono">panel/adapters.mjs</span> y <span class="mono">panel/views.mjs</span> con el laboratorio Docker.</div>
+  <div><b>Demo interactiva en Cloudflare Workers</b> · Contraseña: <span class="mono">lab</span> · Agentes WordPress/Linux <b>simulados</b> en el edge. El laboratorio Docker del repo ejecuta las operaciones reales.</div>
   <form class="inline" method="post" action="/demo/reset"><button class="btn ghost small" type="submit">Reiniciar demo</button></form>
 </div>`;
   const withBar = html.replace('<div class="wrap">', `<div class="wrap">${bar}`);

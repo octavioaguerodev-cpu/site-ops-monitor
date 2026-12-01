@@ -2,8 +2,8 @@
 
 You can run the demo in two ways:
 
-1. **Instant 24/7 Cloud Demo (no Docker required):** open <https://site-ops-monitor.octavioaguero-dev.workers.dev> and log in with password **`lab`**. It runs `panel/adapters.mjs` and `panel/views.mjs` on Cloudflare Workers, with a 1-click ES256 lab passkey button and a **Reiniciar demo** button.
-2. **Full Docker Compose Execution Lab:** runs real WordPress containers, MariaDB, the PHP plugin, a Linux host container running `agent/linux-agent.mjs`, and cPanel/ClickUp doubles.
+1. **Instant 24/7 Cloud Demo (no Docker required):** open <https://site-ops-monitor.octavioaguero-dev.workers.dev> and log in with password **`lab`**. It runs `panel/adapters.mjs` and `panel/views.mjs` on Cloudflare Workers, with a 1-click ES256 lab passkey button and a **Reiniciar demo** button. The WordPress and Linux agents are **simulated** at the edge: this demonstrates the control plane, not real execution.
+2. **Full Docker Compose Execution Lab:** runs real WordPress containers, MariaDB, the PHP plugin, a Linux host container running `agent/linux-agent.mjs`, and cPanel/ClickUp doubles. This is the proof that the allowlisted jobs execute, verify and roll back.
 
 For a clean local Docker lab with `wp-a` still on 6.9.4 and `linux-a` with 2 pending security patches:
 
