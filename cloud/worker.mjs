@@ -5,7 +5,7 @@
 import { assetSummary, assetWarnings, planAsset } from './adapters.mjs';
 import { approversPage, auditPage, batchesPage, loginPage, siteCreatedPage, sitesPage } from './views.mjs';
 
-const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 const PUBLIC = new Set(['/health', '/metrics', '/login']);
 
 function initialState() {
@@ -290,7 +290,7 @@ function advanceDemoBatch(b) {
 
 function withDemoBar(html) {
   const bar = `<div class="banner ok" style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
-  <div><b>Demo interactiva en Cloudflare Workers</b> · Contraseña: <span class="mono">lab</span> · Agentes WordPress/Linux <b>simulados</b> en el edge. El laboratorio Docker del repo ejecuta las operaciones reales.</div>
+  <div><b>Demo interactiva en Cloudflare Workers</b> · Contraseña: <span class="mono">lab</span> · Demo pública sin datos reales. Agentes WordPress/Linux <b>simulados</b> en el edge; el laboratorio Docker del repo ejecuta las operaciones reales.</div>
   <form class="inline" method="post" action="/demo/reset"><button class="btn ghost small" type="submit">Reiniciar demo</button></form>
 </div>`;
   const withBar = html.replace('<div class="wrap">', `<div class="wrap">${bar}`);
@@ -329,6 +329,7 @@ function send(status, data, type = 'application/json', extraHeaders = {}) {
     'content-type': `${type}; charset=utf-8`,
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
+    'x-robots-tag': 'noindex, nofollow',
     'referrer-policy': 'same-origin',
     'content-security-policy': CSP,
     'cache-control': 'no-store',
@@ -345,11 +346,33 @@ const redirect = (location, extraHeaders = {}) =>
       location,
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
+      'x-robots-tag': 'noindex, nofollow',
       'referrer-policy': 'same-origin',
       'cache-control': 'no-store',
       ...extraHeaders,
     },
   });
+
+// Best-effort per-isolate limiter. It is not a global rate limit (Cloudflare isolates are ephemeral),
+// but it stops a single client from hammering the public demo.
+const rate = new Map();
+function allow(key, max, windowMs) {
+  const now = Date.now();
+  const slot = now - (now % windowMs);
+  const bucket = `${key}:${slot}`;
+  const count = (rate.get(bucket) ?? 0) + 1;
+  rate.set(bucket, count);
+  if (rate.size > 2000) {
+    for (const [k] of rate) if (!k.endsWith(`:${slot}`)) rate.delete(k);
+    while (rate.size > 2000) rate.delete(rate.keys().next().value);
+  }
+  return count <= max;
+}
+
+function trimState() {
+  if (state.batches.length > 40) state.batches.length = 40;
+  if (state.audit.length > 200) state.audit.length = 200;
+}
 
 function planFromForm(f) {
   const type = f.get('plan_type');
@@ -364,6 +387,7 @@ export default {
     const PASSWORD = env?.PANEL_PASSWORD ?? 'lab';
     const url = new URL(req.url);
     const { pathname } = url;
+    const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
 
     if (req.method === 'POST' && req.headers.get('origin')) {
       let same = false;
@@ -373,10 +397,14 @@ export default {
       if (!same) return send(403, { error: 'origen no permitido' });
     }
 
+    if (req.method === 'GET' && pathname === '/robots.txt') return send(200, 'User-agent: *\nDisallow: /\n', 'text/plain');
     if (req.method === 'GET' && pathname === '/health') return send(200, { ok: true, mode: 'cloudflare-demo' });
     if (req.method === 'GET' && pathname === '/metrics') return send(200, metricsText(), 'text/plain; version=0.0.4');
     if (req.method === 'GET' && pathname === '/login') return send(200, loginPage(null, url.searchParams.get('next') ?? ''), 'text/html');
     if (req.method === 'POST' && pathname === '/login') {
+      if (!allow(`login:${ip}`, 10, 5 * 60_000)) {
+        return send(429, loginPage('Demasiados intentos. Probá de nuevo en unos minutos.', url.searchParams.get('next') ?? ''), 'text/html');
+      }
       const f = new URLSearchParams(await req.text());
       if (f.get('password') !== PASSWORD) {
         return send(401, loginPage('Contraseña incorrecta (usá "lab").', f.get('next') ?? ''), 'text/html');
@@ -408,6 +436,9 @@ export default {
     }
 
     if (req.method === 'POST' && pathname === '/batches') {
+      if (!allow(`batches:${ip}`, 30, 60_000)) {
+        return redirect('/batches?error=Demasiadas%20tandas%20seguidas.%20Esper%C3%A1%20un%20minuto.');
+      }
       const f = new URLSearchParams(await req.text());
       try {
         const plan = planFromForm(f);
@@ -480,6 +511,7 @@ export default {
           subject: batchId,
           detail: JSON.stringify({ plan, rollout, steps: steps.length, excluded: exclusions.length }),
         });
+        trimState();
         return redirect(`/batches?nueva=${batchId}`);
       } catch (err) {
         return redirect(`/batches?error=${encodeURIComponent(err.message)}`);
@@ -502,6 +534,7 @@ export default {
         detail: JSON.stringify({ plan: b.plan, rollout: b.rollout }),
       });
       advanceDemoBatch(b);
+      trimState();
       return demoApproveMatch ? redirect('/batches') : send(200, { ok: true });
     }
 
@@ -520,6 +553,7 @@ export default {
         detail: JSON.stringify({ canary: b.steps[0]?.site }),
       });
       advanceDemoBatch(b);
+      trimState();
       return expandMatch ? redirect('/batches') : send(200, { ok: true });
     }
 
@@ -539,6 +573,7 @@ export default {
           subject: b.id,
           detail: JSON.stringify({ plan: b.plan }),
         });
+        trimState();
       }
       return redirect('/batches');
     }

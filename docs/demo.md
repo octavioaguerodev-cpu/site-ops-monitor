@@ -1,5 +1,7 @@
 # Demo script (5–7 minutes)
 
+> The Cloudflare link is a public simulation with **no real data or execution**. Its `lab` password is shown on purpose and is not a security boundary; the Worker adds CSP, `noindex` and per-isolate rate limits. Do not reuse that password for the local panel outside the lab.
+
 You can run the demo in two ways:
 
 1. **Instant 24/7 Cloud Demo (no Docker required):** open <https://site-ops-monitor.octavioaguero-dev.workers.dev> and log in with password **`lab`**. It runs `panel/adapters.mjs` and `panel/views.mjs` on Cloudflare Workers, with a 1-click ES256 lab passkey button and a **Reiniciar demo** button. The WordPress and Linux agents are **simulated** at the edge: this demonstrates the control plane, not real execution.

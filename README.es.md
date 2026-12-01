@@ -68,6 +68,10 @@ npm run lab:reset   # borra volúmenes del lab y reconstruye
 - `npm run test:unit`: 9 tests unitarios sin Docker (cifrado AES-256-GCM, sesión firmada, rate limiter, contrato de adaptadores y validación de entradas, verificación WebAuthn ES256 e idempotencia del agente Linux). Corre en GitHub Actions en cada push.
 - `npm run lab:check`: 13 secciones E2E sobre Docker Compose (panel sin sesión + CSP, inventario multi-adaptador, métricas, token de cPanel cifrado en SQLite, HMAC inválido, timestamp vencido, POST cross-site/opaco, clon `409`, exclusión por `DISALLOW_FILE_MODS`, passkey ajena o sin `UV`, update de core y plugin en WordPress, rechazo de replay/tamper/clon en PHP, rollback automático de PHP, parcheo de seguridad + rechazo de replay/tamper en Linux, y despliegue canary multi-adaptador `wp-a` + `linux-a` con pausa y expansión).
 
+## Demo pública
+
+El enlace de Cloudflare Workers es una demo pública y simulada: no contiene activos reales, credenciales, datos de clientes ni ejecución de jobs. La contraseña `lab` se muestra a propósito; es una comodidad de demo, **no una barrera de seguridad**. El Worker aplica chequeo de origen, CSP, `noindex`, rate limit por isolate y topes de estado. Si necesitás una demo privada, poné Cloudflare Access adelante o usá el laboratorio Docker detrás de una VPN.
+
 ## Limitaciones
 
 - Solo laboratorio: sin multi-tenant, sin SSO y sin hardening de producción probado.

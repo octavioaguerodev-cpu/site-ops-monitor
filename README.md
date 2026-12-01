@@ -124,6 +124,10 @@ See [`docs/demo.md`](docs/demo.md) for a scripted end-to-end demo and [`docs/adr
 | Exclusions | Flags (`DISALLOW_FILE_MODS`, `MAINTENANCE_LOCK`, etc.) and missing channels remove an asset before the batch is created. |
 | Hosting credentials | cPanel token encrypted at rest with AES-256-GCM; the key comes from `PANEL_SECRET_KEY` and never leaves the panel. |
 
+### Public edge demo
+
+The Cloudflare Workers link is a public, simulated demo: it contains no real assets, credentials, customer data or job execution. The `lab` password is printed on the page on purpose; it is a demo affordance, **not a security boundary**. The Worker applies same-origin checks, CSP, `noindex`, per-isolate rate limits and state caps. If you need a private demo, put Cloudflare Access in front or use the Docker lab behind a VPN.
+
 ## Requirements
 
 - Node.js **>= 22.5** on the host for the lab scripts. The panel itself uses `node:sqlite`: run it on Node 24, or add `--experimental-sqlite` on Node 22.

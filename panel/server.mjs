@@ -26,7 +26,7 @@ const PORT = Number(process.env.PORT ?? 8080);
 const MAX_SKEW_S = 300;
 const MAX_BODY = 1 << 20;
 const PUBLIC = new Set(['/health', '/metrics', '/login', '/api/heartbeat', '/api/jobs/result']);
-const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 const isApi = (pathname) => pathname.startsWith('/api/');
 const clientIp = (req) => req.socket.remoteAddress ?? 'unknown';
 // Trust the proxy header, a direct TLS socket, or an explicit PANEL_HTTPS=1 for a TLS terminator that sets neither.
@@ -230,6 +230,7 @@ async function route(req, res) {
   // force us to accept "Origin: null". Same-origin keeps the header and still never leaks cross-site.
   res.setHeader('referrer-policy', 'same-origin');
   res.setHeader('content-security-policy', CSP);
+  res.setHeader('x-robots-tag', 'noindex, nofollow');
   res.setHeader('cache-control', 'no-store');
   const url = new URL(req.url, 'http://panel');
   const { pathname } = url;

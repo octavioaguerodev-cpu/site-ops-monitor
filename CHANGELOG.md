@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1 — 2026-12-01
+
+UI refresh and public-demo hardening.
+
+### Changed
+
+- Replaced the inherited navy/blue palette, serif display type and external Google Fonts with a neutral light UI (system font stack, teal accent, flat cards) across the local panel and the Cloudflare edge demo.
+- Removed external font requests; the CSP now only allows `self` for styles and fonts.
+- Added `noindex`/`robots.txt` and per-isolate rate limits/state caps to the public Cloudflare demo.
+- Documented that the public demo password `lab` is a demo affordance, not a security boundary.
+
 ## 0.4.0 — 2026-12-01
 
 Multi-adapter control plane evolution, canary deployment gates, and live Cloudflare Workers demo.
